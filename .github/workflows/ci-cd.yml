@@ -78,14 +78,16 @@ jobs:
       - name: Build frontend image
         run: docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://ci.invalid/api --tag lms-frontend:ci ./frontend
 
-  production-config:
-    name: Read current public API address
+  deploy:
+    name: Deploy production to the new server
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
     needs: [backend-tests, frontend-tests, build-images]
     runs-on: ubuntu-latest
-    outputs:
-      api_base_url: ${{ steps.read.outputs.api_base_url }}
+    environment: production
     steps:
+      - uses: actions/checkout@v4
+      - name: Pack the repository
+        run: git archive --format=tar.gz --output=source.tar.gz HEAD
       - name: Configure SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -97,83 +99,7 @@ jobs:
           chmod 600 "$HOME/.ssh/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
-      - name: Read API URL from the running frontend container
-        id: read
-        run: |
-          value=$(ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.170.73.162 \
-            "docker inspect app-frontend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^NEXT_PUBLIC_API_BASE_URL=//p' | head -n 1")
-          printf 'api_base_url=%s\n' "$value" >> "$GITHUB_OUTPUT"
-
-  publish:
-    name: Build and publish immutable images
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
-    needs: [backend-tests, frontend-tests, build-images, production-config]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish backend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./backend
-          push: true
-          tags: ghcr.io/magabitex64/lms-system-build-backend:sha-${{ github.sha }}
-      - name: Build and publish frontend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          push: true
-          build-args: |
-            NEXT_PUBLIC_API_BASE_URL=${{ needs.production-config.outputs.api_base_url }}
-          tags: ghcr.io/magabitex64/lms-system-build-frontend:sha-${{ github.sha }}
-
-  deploy:
-    name: Back up and deploy production
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
-    needs: [publish, production-config]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure SSH
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          chmod 600 "$HOME/.ssh/deploy_key"
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/known_hosts"
-      - name: Copy deployment files
-        run: |
-          ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.170.73.162 "mkdir -p /opt/lms/app/deploy"
-          scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes docker-compose.deploy.yml root@93.170.73.162:/opt/lms/app/
-          scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes deploy/release.sh deploy/exam-window.sql root@93.170.73.162:/opt/lms/app/deploy/
-      - name: Back up, pull and deploy
-        env:
-          API_BASE_URL: ${{ needs.production-config.outputs.api_base_url }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -eu
-          printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nNEXT_PUBLIC_API_BASE_URL=%s\n' \
-            "ghcr.io/magabitex64/lms-system-build-backend:sha-$SHA" \
-            "ghcr.io/magabitex64/lms-system-build-frontend:sha-$SHA" \
-            "$API_BASE_URL" > .deploy.env
-          scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes .deploy.env root@93.170.73.162:/opt/lms/app/.deploy.env.next
-          printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.170.73.162 \
-            "docker login ghcr.io --username '$GHCR_USER' --password-stdin && cd /opt/lms/app && mv .deploy.env.next .deploy.env && BACKUP_DIR=/opt/lms/backups sh deploy/release.sh; result=\$?; docker logout ghcr.io >/dev/null 2>&1 || true; exit \$result"
+      - name: Copy source to the new server
+        run: scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes source.tar.gz root@93.171.232.103:/root/lms-system-build/.deploy-source.tar.gz
+      - name: Update the running Docker Compose stack
+        run: ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.171.232.103 'set -eu; cd /root/lms-system-build; tar -xzf .deploy-source.tar.gz; rm .deploy-source.tar.gz; docker compose --env-file .env -f docker-compose.npm.yml up -d --build --wait'
