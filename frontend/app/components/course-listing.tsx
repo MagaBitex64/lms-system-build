@@ -10,7 +10,7 @@ import styles from '../teacher/my-courses.module.css'
 
 export type ListingCourse = {
   id: number; title: string; description: string; item_count: number
-  student_count: number; is_published: boolean; ent_subject?: string | null
+  student_count: number; is_published: boolean; is_archived?: boolean; ent_subject?: string | null
   teacher_name?: string; enrollment_status?: string | null
 }
 
@@ -19,7 +19,7 @@ export function filterCourses(courses: ListingCourse[], query: string, subject: 
   const visible = courses.filter(course =>
     (!search || `${course.title} ${course.description ?? ''}`.toLocaleLowerCase('kk').includes(search)) &&
     (!subject || (subject === 'unassigned' ? !course.ent_subject || !Object.hasOwn(SUBJECT_NAMES, course.ent_subject) : course.ent_subject === subject)) &&
-    (!status || course.is_published === (status === 'published')),
+    (status === 'archived' ? course.is_archived : !course.is_archived && (!status || course.is_published === (status === 'published'))),
   )
   if (sort === 'title') visible.sort((a, b) => a.title.localeCompare(b.title, 'kk'))
   if (sort === 'students') visible.sort((a, b) => b.student_count - a.student_count)
@@ -36,7 +36,7 @@ export function CourseFilters({ query, subject, status, sort, onQuery, onSubject
   return <div className={`${styles.toolbar} ${!showStatus ? styles.catalogToolbar : ''}`}>
     <label className={styles.search}><Search size={18} /><input aria-label="Курстарды іздеу" placeholder={placeholder} value={query} onChange={e => onQuery(e.target.value)} /></label>
     <select aria-label="Пән бойынша сүзу" value={subject} onChange={e => onSubject(e.target.value)}><option value="">Барлық пәндер</option>{Object.entries(SUBJECT_NAMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}<option value="unassigned">Пәні белгіленбеген</option></select>
-    {showStatus && <select aria-label="Жариялану күйі" value={status} onChange={e => onStatus(e.target.value)}><option value="">Барлық күйлер</option><option value="published">{t('published')}</option><option value="draft">{t('draft')}</option></select>}
+    {showStatus && <select aria-label="Жариялану күйі" value={status} onChange={e => onStatus(e.target.value)}><option value="">Барлық күйлер</option><option value="published">{t('published')}</option><option value="draft">{t('draft')}</option><option value="archived">Мұрағатта</option></select>}
     <select aria-label="Курстарды сұрыптау" value={sort} onChange={e => onSort(e.target.value)}><option value="recent">Соңғы қосылғаны</option><option value="title">Атауы бойынша</option><option value="students">Оқушылар саны</option></select>
   </div>
 }
@@ -48,7 +48,7 @@ export function CourseListingCard({ course, index = 0, showTeacher = false, show
   const enrollment = course.enrollment_status
   const tone = enrollment === 'approved' ? 'success' : enrollment === 'pending' ? 'warning' : enrollment === 'rejected' ? 'danger' : 'neutral'
   return <article className={styles.card} style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}>
-    <div className={styles.cover}><CourseCover subject={course.ent_subject} /><div className={styles.status}><Badge tone={course.is_published ? 'success' : 'neutral'}>{course.is_published ? t('published') : t('draft')}</Badge></div>{studentView && enrollment && <div className="absolute left-2 top-2"><Badge tone={tone}>{t(enrollment as TKey)}</Badge></div>}</div>
+    <div className={styles.cover}><CourseCover subject={course.ent_subject} /><div className={styles.status}><Badge tone={course.is_published ? 'success' : 'neutral'}>{course.is_archived ? 'Мұрағатта' : course.is_published ? t('published') : t('draft')}</Badge></div>{studentView && enrollment && <div className="absolute left-2 top-2"><Badge tone={tone}>{t(enrollment as TKey)}</Badge></div>}</div>
     <div className={styles.body}>
       <h3>{course.title}</h3><p className={styles.description}>{course.description || '—'}</p>
       {showTeacher && course.teacher_name && <p className={styles.teacher}><UserRound size={14} />{course.teacher_name}</p>}

@@ -35,6 +35,18 @@ class CourseCreateIn(CourseIn):
     grade_level: str | None = Field(default=None, pattern=r"^(?:[1-9]|10|11|ent)$")
 
 
+class CourseSettingsIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=5000)
+    announcement: str = Field(default="", max_length=5000)
+    grade_level: str | None = Field(default=None, pattern=r"^(?:[1-9]|10|11|ent)$")
+    teacher_id: int | None = Field(default=None, gt=0)
+
+
+class CourseArchiveIn(BaseModel):
+    archived: bool
+
+
 class CourseAnnouncementIn(BaseModel):
     announcement: str = Field(max_length=5000)
 
@@ -201,6 +213,42 @@ async def create_course(data: CourseCreateIn, user: dict = Depends(require_teach
     return dict(row) | {"created_at": str(row["created_at"])}
 
 
+@router.patch("/{course_id}/settings")
+async def update_course_settings(course_id: int, data: CourseSettingsIn, user: dict = Depends(require_teacher)):
+    await ensure_course_owner(user, course_id)
+    if not data.title.strip():
+        raise HTTPException(422, "Курс атауын енгізіңіз")
+    if data.teacher_id is not None and user['role'] != 'admin':
+        raise HTTPException(403, "Мұғалімді тек әкімші тағайындай алады")
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await lock_course(conn, course_id)
+        if data.teacher_id is not None and not await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND NOT is_blocked AND (role='teacher' OR id=$2))", data.teacher_id, user['id']
+        ):
+            raise HTTPException(422, "Белсенді мұғалімді таңдаңыз")
+        await conn.execute("""UPDATE courses SET title=$2, description=$3, announcement=$4,
+            grade_level=$5, teacher_id=COALESCE($6,teacher_id) WHERE id=$1""",
+            course_id, data.title.strip(), data.description, data.announcement, data.grade_level, data.teacher_id)
+    return {"ok": True}
+
+
+@router.patch("/{course_id}/archive")
+async def archive_course(course_id: int, data: CourseArchiveIn, user: dict = Depends(require_teacher)):
+    await ensure_course_owner(user, course_id)
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await lock_course(conn, course_id)
+        if data.archived:
+            await conn.fetch("SELECT q.item_id FROM quizzes q JOIN course_items ci ON ci.id=q.item_id WHERE ci.course_id=$1 ORDER BY q.item_id FOR UPDATE OF q", course_id)
+            if await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM quiz_starts s JOIN course_items ci ON ci.id=s.quiz_id
+                WHERE ci.course_id=$1 AND (s.deadline_at IS NULL OR s.deadline_at>now())
+                AND NOT EXISTS(SELECT 1 FROM quiz_attempts a WHERE a.quiz_id=s.quiz_id AND a.student_id=s.student_id AND a.attempt_number=s.attempt_number))""", course_id):
+                raise HTTPException(409, "Курста аяқталмаған тест бар")
+        await conn.execute("UPDATE courses SET is_archived=$2, is_published=false WHERE id=$1", course_id, data.archived)
+    return {"ok": True}
+
+
 @router.patch("/{course_id}/announcement")
 async def update_course_announcement(course_id: int, data: CourseAnnouncementIn, user: dict = Depends(require_teacher)):
     await ensure_course_owner(user, course_id)
@@ -230,7 +278,7 @@ async def update_course(course_id: int, data: CourseIn, user: dict = Depends(req
     row = await pool.fetchrow(
         """
         UPDATE courses SET title = $1, description = $2, announcement = $3, is_published = $4
-        WHERE id = $5 RETURNING *
+        WHERE id = $5 AND (NOT is_archived OR NOT $4) RETURNING *
         """,
         data.title.strip(),
         data.description,
@@ -238,6 +286,8 @@ async def update_course(course_id: int, data: CourseIn, user: dict = Depends(req
         data.is_published,
         course_id,
     )
+    if row is None:
+        raise HTTPException(409, "Алдымен курсты мұрағаттан шығарыңыз")
     return dict(row) | {"created_at": str(row["created_at"])}
 
 
@@ -267,6 +317,16 @@ async def delete_course(course_id: int, user: dict = Depends(get_current_user)):
 
 
 # ---------- Course detail ----------
+
+@router.get("/{course_id}/student-preview/{student_id}")
+async def student_course_preview(course_id: int, student_id: int, user: dict = Depends(require_teacher)):
+    await ensure_course_owner(user, course_id)
+    pool = await get_pool()
+    student = await pool.fetchrow("SELECT id, role FROM users WHERE id=$1 AND role='student' AND NOT is_blocked", student_id)
+    if student is None or not await is_enrolled(student_id, course_id):
+        raise HTTPException(404, "Курсқа тіркелген оқушы табылмады")
+    return await course_detail(course_id, dict(student))
+
 
 @router.get("/{course_id}")
 async def course_detail(course_id: int, user: dict = Depends(get_current_user)):
@@ -472,6 +532,7 @@ async def course_detail(course_id: int, user: dict = Depends(get_current_user)):
         "teacher_id": course["teacher_id"],
         "teacher_name": course["teacher_name"],
         "is_published": course["is_published"],
+        "is_archived": course["is_archived"],
         "is_owner": is_owner,
         "ent_subject": course["ent_subject"] if is_owner else None,
         "enrollment_status": "approved" if enrolled else None,
@@ -518,6 +579,38 @@ async def create_item(course_id: int, data: ItemIn, user: dict = Depends(require
             await normalize_item_order(conn, course_id)
             item = await conn.fetchrow('SELECT * FROM course_items WHERE id=$1', item['id'])
     return dict(item) | {"created_at": str(item["created_at"])}
+
+
+@router.post("/items/{item_id}/duplicate")
+async def duplicate_item(item_id: int, user: dict = Depends(require_teacher)):
+    item = await get_item_or_404(item_id)
+    course_id = item['course_id']
+    await ensure_course_owner(user, course_id)
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await lock_course(conn, course_id)
+        source = await conn.fetchrow('SELECT * FROM course_items WHERE id=$1 FOR UPDATE', item_id)
+        if source is None:
+            raise HTTPException(404, "Материал табылмады")
+        new_id = await conn.fetchval("""INSERT INTO course_items (course_id,type,title,position,is_visible,sequential_unlock,note,section_id)
+            SELECT course_id,type,left(title,190)||' (көшірме)',(SELECT COALESCE(max(position),-1)+1 FROM course_items WHERE course_id=$2),false,sequential_unlock,note,section_id
+            FROM course_items WHERE id=$1 RETURNING id""", item_id, course_id)
+        if source['type'] == 'lesson':
+            await conn.execute('INSERT INTO lessons(item_id,content,youtube_url) SELECT $2,content,youtube_url FROM lessons WHERE item_id=$1', item_id, new_id)
+            await conn.execute('INSERT INTO lesson_materials(lesson_id,kind,file_id,url,label) SELECT $2,kind,file_id,url,label FROM lesson_materials WHERE lesson_id=$1', item_id, new_id)
+        elif source['type'] == 'homework':
+            await conn.execute('INSERT INTO homework(item_id,description,max_score,weight_pct) SELECT $2,description,max_score,0 FROM homework WHERE item_id=$1', item_id, new_id)
+        elif source['type'] == 'quiz':
+            await conn.fetchrow('SELECT item_id FROM quizzes WHERE item_id=$1 FOR UPDATE', item_id)
+            await conn.execute('''INSERT INTO quizzes(item_id,max_score,weight_pct,time_limit_minutes,shuffle_questions,shuffle_options,scoring_mode)
+                SELECT $2,max_score,0,time_limit_minutes,shuffle_questions,shuffle_options,scoring_mode FROM quizzes WHERE item_id=$1''', item_id, new_id)
+            for question in await conn.fetch('SELECT id FROM quiz_questions WHERE quiz_id=$1 ORDER BY position,id', item_id):
+                question_id = await conn.fetchval('''INSERT INTO quiz_questions(quiz_id,type,prompt,image_file_id,explanation,points,position)
+                    SELECT $2,type,prompt,image_file_id,explanation,points,position FROM quiz_questions WHERE id=$1 RETURNING id''', question['id'], new_id)
+                await conn.execute('''INSERT INTO question_options(question_id,text,is_correct,position,image_file_id)
+                    SELECT $2,text,is_correct,position,image_file_id FROM question_options WHERE question_id=$1''', question['id'], question_id)
+        await normalize_item_order(conn, course_id)
+    return {"id": new_id}
 
 
 @router.patch("/items/{item_id}")

@@ -7,7 +7,7 @@ import useSWR from 'swr'
 import { CalendarClock, CheckCircle2, CircleAlert, ClipboardList, FilePenLine, ListChecks, PlusCircle, Settings2, Trash2, MoreHorizontal } from 'lucide-react'
 import { api, fetcher } from '@/lib/api'
 import { SUBJECT_NAMES } from '@/lib/ent'
-import { Badge, Button, EmptyState, ErrorState, Field, Input, Spinner, Textarea, Modal, DropdownMenu, DeletionConfirmModal } from '@/components/ui'
+import { Badge, Button, ErrorState, Field, Input, Spinner, Textarea, Modal, DropdownMenu, DeletionConfirmModal } from '@/components/ui'
 import styles from '@/components/course-detail.module.css'
 
 type Variant = {
@@ -132,6 +132,6 @@ export default function CourseEntVariants({ courseId, subject, onConfigure }: { 
           </div>
         </div>
       </div>)}
-    </div> : !creating && <EmptyState title="Әзірге сынақ нұсқалары жоқ" hint="Бірінші нұсқаны құрып, пән ережесі бойынша сұрақтарды толтырыңыз." />}
+    </div> : !creating && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">Әзірге сынақ нұсқалары жоқ. «Нұсқа қосу» батырмасын басыңыз.</p>}
   </div>
 }

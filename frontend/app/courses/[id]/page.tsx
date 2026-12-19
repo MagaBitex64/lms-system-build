@@ -1,15 +1,16 @@
 'use client'
 
-import { useState, useRef, type FormEvent, type ReactNode } from 'react'
+import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import useSWR, { useSWRConfig } from 'swr'
 import {
+  Archive,
+  Pencil,
   ArrowLeft,
   ArrowRight,
   BookOpen,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Eye,
@@ -29,6 +30,9 @@ import { useI18n, type TKey } from '@/lib/i18n'
 import { useAuth } from '@/lib/auth'
 import { api, fetcher } from '@/lib/api'
 import { SUBJECT_NAMES } from '@/lib/ent'
+import { CourseCover } from '../../teacher/course-cover'
+import CourseWorkspaceSettings from '@/components/course-workspace-settings'
+import { CourseGradebook } from '@/components/course-gradebook'
 import CourseEntVariants from '@/components/course-ent-variants'
 import CourseContentSections from '@/components/course-content-sections'
 import ContentAccessModal, {type AccessTarget} from '@/components/content-access-modal'
@@ -106,6 +110,7 @@ type Course = {
   teacher_name: string
   teacher_id?: number
   is_published: boolean
+  is_archived?: boolean
   is_owner?: boolean
   enrollment_status?: string | null
   items: Item[] | null
@@ -136,10 +141,6 @@ export default function CoursePage() {
   const { data: course, error, isLoading, mutate } = useSWR<Course>(id ? `/courses/${id}` : null, fetcher)
 
   const { mutate: refreshCache } = useSWRConfig()
-  const [announcementOpen, setAnnouncementOpen] = useState(false)
-  const [announcementDraft, setAnnouncementDraft] = useState('')
-  const [announcementSaving, setAnnouncementSaving] = useState(false)
-  const [announcementError, setAnnouncementError] = useState<string | null>(null)
   const [publicationOpen, setPublicationOpen] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const publicationBusy = useRef(false)
@@ -155,8 +156,20 @@ export default function CoursePage() {
   const [working, setWorking] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [accessTarget, setAccessTarget] = useState<AccessTarget | null>(null)
-  const [contentExpanded, setContentExpanded] = useState(true)
-  const [entExpanded, setEntExpanded] = useState(true)
+  const [activeTab, setActiveTab] = useState('course-content')
+  const [materialQuery,setMaterialQuery] = useState('')
+  const [sectionRequest,setSectionRequest] = useState(0)
+  const [addMenu,setAddMenu] = useState(false)
+  const [preview,setPreview] = useState(false)
+  const [previewStudent,setPreviewStudent] = useState('')
+  const [archiveOpen,setArchiveOpen] = useState(false)
+  const [archiveBusy,setArchiveBusy] = useState(false)
+  const previewResult = useSWR<Course>(preview && previewStudent && course?.is_owner ? `/courses/${id}/student-preview/${previewStudent}` : null, fetcher)
+  useEffect(() => {
+    const readHash=()=>{const hash=window.location.hash.slice(1);setActiveTab(['course-content','course-enrollments','course-ent','course-gradebook','course-settings'].includes(hash)?hash:'course-content')}
+    readHash();window.addEventListener('hashchange',readHash);return()=>window.removeEventListener('hashchange',readHash)
+  },[id])
+  function chooseTab(tab:string) {setActiveTab(tab);window.history.pushState(null,'',`#${tab}`)}
   const [subjectSettingsOpen, setSubjectSettingsOpen] = useState(false)
   const [subjectConfirmed, setSubjectConfirmed] = useState(false)
   const [entSubjectDraft, setEntSubjectDraft] = useState('')
@@ -172,24 +185,11 @@ export default function CoursePage() {
   if (isLoading) return <Spinner className="mt-20" />
   if (error || !course) return <ErrorState message={t('errorOccurred')} />
 
-  const items = course.items ?? []
+  const items = (preview ? previewResult.data?.items : course.items) ?? []
   const completed = items.filter((i) => i.completed).length
-  const isOwner = !!course.is_owner
+  const isOwner = !!course.is_owner && !preview
   const courseId = course.id
   const currentEntSubject = course.ent_subject || ''
-  async function saveAnnouncement() {
-    if (announcementSaving) return
-    setAnnouncementSaving(true)
-    setAnnouncementError(null)
-    try {
-      const updated = await api<{announcement: string}>(`/courses/${courseId}/announcement`, {method: 'PATCH', body: {announcement: announcementDraft}})
-      await mutate(current => current ? {...current, announcement: updated.announcement} : current, {revalidate: false})
-      setAnnouncementOpen(false)
-    } catch (err) {
-      setAnnouncementError((err as Error).message || t('errorOccurred'))
-    } finally { setAnnouncementSaving(false) }
-  }
-
   async function togglePublication() {
     if (!course || !isOwner || publicationBusy.current) return
     publicationBusy.current = true
@@ -239,7 +239,7 @@ export default function CoursePage() {
 
   async function createItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!itemTitle.trim()) return
+    if (working || !itemTitle.trim()) return
     setWorking(true)
     setActionError(null)
     try {
@@ -277,12 +277,23 @@ export default function CoursePage() {
     }
   }
 
-  function openAddItem(sectionId: number | null = null) {
+  function openAddItem(sectionId: number | null = null, type: ItemType = 'lesson') {
+    setItemType(type);setItemTitle('');setItemNote('');setItemVisible(true);setItemSequential(false)
     setItemSectionId(sectionId)
     setActionError(null)
     setAddOpen(true)
   }
 
+  async function copyMaterial(item: Item) {
+    if (working) return
+    setWorking(true);setActionError(null)
+    try {await api(`/courses/items/${item.id}/duplicate`,{method:'POST'});await mutate()} catch(err){setActionError((err as Error).message)} finally{setWorking(false)}
+  }
+  async function archiveCourse() {
+    if(archiveBusy)return
+    setArchiveBusy(true);setActionError(null)
+    try {await api(`/courses/${courseId}/archive`,{method:'PATCH',body:{archived:!course?.is_archived}});await mutate();setArchiveOpen(false);void refreshCache(key=>typeof key==='string'&&(key.startsWith('/courses')||key.startsWith('/teacher')||key.startsWith('/dashboard')))}catch(err){setActionError((err as Error).message)}finally{setArchiveBusy(false)}
+  }
   function openAccessModal(item: Item) { setAccessTarget({...item, kind:'item'}) }
 
   async function deleteCourse() {
@@ -319,31 +330,33 @@ export default function CoursePage() {
       </nav>
 
       <header className={styles.hero}>
-        <div className={styles.heroIcon}><BookOpen size={37} aria-hidden="true" /></div>
+        <div className={styles.heroCover}><CourseCover subject={course.ent_subject}/></div>
         <div className={styles.heroMain}>
           <div className={styles.heroTop}>
             <div className={styles.heroCopy}>
               <div className="flex flex-wrap gap-2">
-                <Badge tone={course.is_published ? 'success' : 'neutral'}>{course.is_published ? t('published') : t('draft')}</Badge>
+                <Badge tone={course.is_published ? 'success' : 'neutral'}>{course.is_archived ? 'Мұрағатта' : course.is_published ? t('published') : t('draft')}</Badge>
                 {course.enrollment_status && <Badge tone={course.enrollment_status === 'approved' ? 'success' : 'warning'}>{t(course.enrollment_status as TKey)}</Badge>}
               </div>
               <h1 className={styles.heroTitle}>{course.title}</h1>
+              {course.ent_subject && <p className="text-xs font-medium text-primary">{SUBJECT_NAMES[course.ent_subject]??course.ent_subject}</p>}
               {course.grade_level && <p className="text-sm text-muted">{course.grade_level === 'ent' ? 'ҰБТ-ға дайындық' : `${course.grade_level}-сынып`}</p>}
               {course.description && <p className={styles.heroDescription}>{course.description}</p>}
             </div>
             {isOwner && <div className={styles.heroActions}>
               <div className={styles.menuAnchor}>
                 <button type="button" className={styles.menuTrigger} aria-label={t('courseOptions')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreVertical size={18} /></button>
-                <DropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} items={[{label: 'Хабарландыруды өңдеу', icon: <Megaphone size={16} />, onClick: () => {setAnnouncementDraft(course.announcement ?? ''); setAnnouncementError(null); setAnnouncementOpen(true)}}, {label:course.is_published ? 'Жариялаудан алып тастау' : 'Жариялау',icon:course.is_published ? <EyeOff size={16} /> : <Eye size={16} />,onClick:()=>{setPublicationError(null);setPublicationOpen(true)}},...(user?.role === 'admin' ? [{label:'Курс параметрлері',icon:<Settings2 size={16} />,onClick:()=>{setEntSubjectDraft(currentEntSubject);setSubjectConfirmed(false);setEntSubjectError(null);setSubjectSettingsOpen(true)}}] : []),{label:t('deleteCourse'),icon:<Trash size={16} />,destructive:true,onClick:()=>setDeleteModalOpen(true)}]} />
+                <DropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} items={[{label: 'Оқушы ретінде көру', icon:<Eye size={16}/>,onClick:()=>{setPreview(true);setPreviewStudent('');setSectionRequest(0);chooseTab('course-content')}},{label:course.is_archived?'Мұрағаттан шығару':'Мұрағаттау',icon:<Archive size={16}/>,onClick:()=>{setActionError(null);setArchiveOpen(true)}},{label:t('deleteCourse'),icon:<Trash size={16}/>,destructive:true,onClick:()=>setDeleteModalOpen(true)}]} />
               </div>
-              <Button asChild variant="outline"><Link href={`/teacher/courses/${courseId}/gradebook`}>{t('gradebook')}</Link></Button>
-              <Button onClick={() => setAddOpen(true)}><PlusCircle size={16} />{t('addItem')}</Button>
+              <Button variant="outline" size="sm" onClick={()=>chooseTab('course-settings')}><Pencil size={15}/>Курсты өңдеу</Button>
+              <Button size="sm" disabled={course.is_archived} onClick={()=>{setPublicationError(null);setPublicationOpen(true)}}>{course.is_published?'Жариялаудан алу':'Жариялау'}</Button>
             </div>}
+            {preview&&<Button variant="outline" onClick={()=>{setPreview(false);setPreviewStudent('')}}>Өңдеуге қайту</Button>}
           </div>
           <div className={styles.heroMeta}>
             <div className={styles.metaItem}><span className={styles.metaIcon}><UserRound size={18} /></span><span className={styles.metaText}><small>{t('instructor')}</small><strong>{course.teacher_name}</strong></span></div>
             <div className={styles.metaItem}><span className={styles.metaIcon}><BookOpen size={18} /></span><span className={styles.metaText}><small>{t('lessons')}</small><strong>{items.length} {t('itemsCount')}</strong>{!isOwner && <em>{completed} / {items.length} {t('completed')}</em>}</span></div>
-            {isOwner && <div className={styles.metaItem}><span className={styles.metaIcon}><Users size={18} /></span><span className={styles.metaText}><small>{t('courseGroups')}{course.groups?.length ? ` · ${course.groups.length}` : ''}</small><strong>{course.groups?.length ? course.groups.map(group => `${group.code} — ${group.title}`).join(', ') : t('noGroups')}</strong>{course.groups?.length ? <em>{course.groups.map(group => `${group.code}: ${group.student_count}/${group.capacity} ${t('studentsCount')}`).join(' · ')}</em> : null}</span></div>}
+            {isOwner && <><div className={styles.metaItem}><span className={styles.metaIcon}><Users size={18}/></span><span className={styles.metaText}><small>Оқушылар</small><strong>{studentCount}</strong></span></div><div className={styles.metaItem}><span className={styles.metaText}><small>Топтар</small><strong>{course.groups?.length??0}</strong></span></div></>}
           </div>
         </div>
       </header>
@@ -361,11 +374,6 @@ export default function CoursePage() {
       </Modal>
       {actionError && <ErrorState message={actionError} />}
 
-      <Modal open={announcementOpen} onClose={() => { if (!announcementSaving) setAnnouncementOpen(false) }} closeDisabled={announcementSaving} title="Хабарландыру">
-        <Field label="Хабарландыру мәтіні"><Textarea value={announcementDraft} onChange={e => setAnnouncementDraft(e.target.value)} rows={4} maxLength={5000} disabled={announcementSaving} /></Field>
-        {announcementError && <ErrorState message={announcementError} />}
-        <div className="mt-4 flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={announcementSaving} onClick={() => setAnnouncementOpen(false)}>{t('cancel')}</Button><Button disabled={announcementSaving} onClick={() => void saveAnnouncement()}>{announcementSaving ? t('loading') : 'Сақтау'}</Button></div>
-      </Modal>
       {course.announcement && (
         <Card className="flex gap-3 border-primary/20 bg-primary-soft/50">
           <Megaphone size={20} className="mt-0.5 shrink-0 text-primary" />
@@ -376,36 +384,22 @@ export default function CoursePage() {
         </Card>
       )}
 
-      <nav className={styles.sectionTabs} aria-label="Курс бөлімдері"><a href="#course-content">{t('courseContent')}</a>{isOwner && <><a href="#course-enrollments">Оқушылар мен топтар</a><a href="#course-ent">Пәндік сынақ ҰБТ</a></>}</nav>
-
-      <section id="course-content" className={styles.sectionCard}>
+      {preview&&<Card className="space-y-3"><h2 className="font-semibold">Оқушы көрінісі</h2><p className="text-sm text-muted">Тіркелген оқушының нақты қолжетімділігін тексеру. Бұл тек оқу көрінісі, тест бастау және жауап жіберу мүмкін емес.</p><Field label="Оқушы"><Select value={previewStudent} onChange={e=>setPreviewStudent(e.target.value)}><option value="">Оқушыны таңдаңыз</option>{course.students?.map(student=><option key={student.id} value={student.id}>{student.full_name}</option>)}</Select></Field>{previewResult.error&&<ErrorState message={previewResult.error.message}/>}</Card>}
+      {isOwner&&<nav className={styles.sectionTabs} aria-label="Курс бөлімдері">{[['course-content','Курс мазмұны'],['course-enrollments','Оқушылар мен топтар'],['course-ent','Пәндік сынақ ҰБТ'],['course-gradebook','Бағалау журналы'],['course-settings','Параметрлер']].map(([key,label])=><a key={key} href={`#${key}`} aria-current={activeTab===key?'page':undefined} onClick={e=>{e.preventDefault();chooseTab(key)}}>{label}</a>)}</nav>}
+      <section id="course-content" className={styles.sectionCard} hidden={isOwner&&activeTab!=='course-content'}>
         <div className={styles.sectionHeader}>
-          <button
-            type="button"
-            className={`${styles.sectionHeading} ${styles.sectionToggle}`}
-            onClick={() => setContentExpanded((value) => !value)}
-            aria-expanded={contentExpanded}
-          >
-            <span className={styles.sectionIcon}><ClipboardList size={20} /></span>
-            <span><h2>{t('courseContent')}</h2><p>Курстың оқу материалдары: сабақтар, тапсырмалар мен тесттер.</p></span>
-            {contentExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-          </button>
-          {isOwner && (
-            <Button variant="secondary" size="sm" onClick={() => openAddItem()}>
-              <PlusCircle size={15} />
-              {t('addItem')}
-            </Button>
-          )}
+          <div className={styles.sectionHeading}><span className={styles.sectionIcon}><ClipboardList size={20}/></span><span><h2>{t('courseContent')}</h2><p>{items.length} материал</p></span></div>
+          {isOwner&&<div className="relative flex items-center gap-2"><Button size="sm" onClick={()=>setAddMenu(!addMenu)} aria-haspopup="menu" aria-expanded={addMenu}><PlusCircle size={15}/>Материал қосу</Button><DropdownMenu open={addMenu} onClose={()=>setAddMenu(false)} items={[{label:'Бөлім',onClick:()=>setSectionRequest(n=>n+1)},{label:'Сабақ / теория',onClick:()=>openAddItem(null,'lesson')},{label:'Тапсырма',onClick:()=>openAddItem(null,'homework')},{label:'Тараулық тест',onClick:()=>openAddItem(null,'quiz')}]} /></div>}
         </div>
-
-        {contentExpanded && (course.items === null ? (
+        {isOwner&&items.length>0&&<Input className="mb-3 max-w-sm" aria-label="Материалдарды іздеу" placeholder="Материалдарды іздеу…" value={materialQuery} onChange={e=>setMaterialQuery(e.target.value)}/>}
+        {preview && (!previewStudent || previewResult.isLoading || previewResult.error) ? <p className="text-sm text-muted">Оқушыны таңдаңыз.</p> : ((preview ? previewResult.data?.items===null : course.items === null) ? (
           <EmptyState
             icon={<Lock size={22} />}
             title={t('locked')}
             hint={t('lockedHint')}
           />
         ) : items.length || course.sections?.length || isOwner ? (
-          <CourseContentSections key={courseId} courseId={courseId} sections={course.sections ?? []} items={items} isOwner={isOwner} reload={mutate} onAdd={openAddItem} onAccess={section=>setAccessTarget({...section,kind:'section'})}
+          <CourseContentSections key={`${courseId}-${preview?'preview':'normal'}`} courseId={courseId} sections={(preview?previewResult.data?.sections:course.sections) ?? []} items={items} isOwner={isOwner} reload={mutate} onAdd={openAddItem} query={isOwner?materialQuery:''} createSectionRequest={isOwner?sectionRequest:undefined} onDuplicate={copyMaterial} onAccess={section=>setAccessTarget({...section,kind:'section'})}
             renderItem={(item, moveActions) => {
               const locked = item.locked
               const deadline = fmtDate(item.deadline_at)
@@ -415,10 +409,10 @@ export default function CoursePage() {
                   <div className={styles.itemMain}>
                     <div className={styles.itemTitle}>
                       <strong>{item.title}</strong>
-                      <span className={styles.itemBadges}><Badge tone="neutral">{t(item.type)}</Badge>
+                      <span className={styles.itemBadges}><Badge tone="neutral">{item.type==='quiz'?'Тараулық тест':t(item.type)}</Badge>
                       {item.completed && <Badge tone="success">{t('completed')}</Badge>}
                       {!isOwner && locked && <Badge tone="warning">{t('locked')}</Badge>}
-                      {isOwner && <><Badge tone={item.is_visible ? 'success' : 'neutral'}>{item.is_visible ? t('visible') : t('hidden')}</Badge><Badge tone={item.sequential_unlock ? 'warning' : 'neutral'}>{item.sequential_unlock ? 'Кезекпен құлыпталады' : 'Құлып шарты жоқ'}</Badge></>}
+                      {isOwner && <><Badge tone={item.is_visible ? 'success' : 'neutral'}>{item.is_visible ? t('visible') : t('hidden')}</Badge><Badge tone={item.sequential_unlock ? 'warning' : 'neutral'}>{item.sequential_unlock ? 'Кезекпен құлыпталады' : 'Кезек шектеуі жоқ'}</Badge></>}
                       </span>
                     </div>
                     {item.note && <p className={styles.itemNote}>{item.note}</p>}
@@ -441,12 +435,12 @@ export default function CoursePage() {
                         ...moveActions,
                       ]} />
                     </div>
-                  </div> : !locked && <span className={styles.itemActions}><span className="text-sm font-semibold text-primary">{t('openItem')}</span><ArrowRight size={18} className="text-primary" /></span>}
+                  </div> : !locked && !preview && <span className={styles.itemActions}><span className="text-sm font-semibold text-primary">{t('openItem')}</span><ArrowRight size={18} className="text-primary" /></span>}
                 </div>
               )
               return (
                 <div key={item.id}>
-                  {locked || isOwner ? (
+                  {locked || isOwner || preview ? (
                     <div title={locked ? (item.topic_open === false ? t('topicClosedHint') : t('lockedHint')) : undefined}>{content}</div>
                   ) : (
                     <Link href={`/items/${item.id}`} className="block">
@@ -465,25 +459,15 @@ export default function CoursePage() {
         ))}
       </section>
 
-      {isOwner && <CourseEnrollmentManagement key={`enrollments-${courseId}`} courseId={courseId} groups={course.groups ?? []} students={course.students ?? []} canManage={user?.role === 'admin'} />}
+      {isOwner && <div hidden={activeTab!=='course-enrollments'}><CourseEnrollmentManagement key={`enrollments-${courseId}`} courseId={courseId} groups={course.groups ?? []} students={course.students ?? []} canManage={user?.role === 'admin'} /></div>}
 
-      {isOwner && <section id="course-ent" className={styles.sectionCard}>
-        <button
-          type="button"
-          className={`${styles.sectionHeading} ${styles.sectionToggle} mb-4 w-full`}
-          onClick={() => setEntExpanded((value) => !value)}
-          aria-expanded={entExpanded}
-        >
-          <span className={styles.sectionIcon}><ClipboardList size={20} /></span>
-          <span className="flex-1"><h2>Пәндік сынақ ҰБТ</h2><p>Курс пәні бойынша нұсқаларды құру және редакциялау.</p></span>
-          {entExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-        </button>
-        {entExpanded && <CourseEntVariants
-          courseId={courseId}
-          subject={course.ent_subject ?? null}
-          onConfigure={user?.role === 'admin' ? () => { setEntSubjectDraft(currentEntSubject); setSubjectConfirmed(false); setEntSubjectError(null); setSubjectSettingsOpen(true) } : undefined}
-        />}
+      {isOwner && activeTab==='course-ent' && <section id="course-ent" className={styles.sectionCard}>
+        <div className={`${styles.sectionHeading} mb-4`}><span className={styles.sectionIcon}><ClipboardList size={20}/></span><span><h2>Пәндік сынақ ҰБТ</h2><p>Курс пәні бойынша нұсқалар</p></span></div>
+        <CourseEntVariants courseId={courseId} subject={course.ent_subject??null} onConfigure={user?.role==='admin'?()=>chooseTab('course-settings'):undefined}/>
       </section>}
+      {isOwner&&activeTab==='course-gradebook'&&<CourseGradebook courseId={String(courseId)} embedded/>}
+      {isOwner&&activeTab==='course-settings'&&<CourseWorkspaceSettings key={courseId} course={course} isAdmin={user?.role==='admin'} reload={mutate} onSubject={()=>{setEntSubjectDraft(currentEntSubject);setSubjectConfirmed(false);setEntSubjectError(null);setSubjectSettingsOpen(true)}} onPublication={()=>{setPublicationError(null);setPublicationOpen(true)}}/>}
+      <Modal open={archiveOpen} onClose={()=>{if(!archiveBusy)setArchiveOpen(false)}} closeDisabled={archiveBusy} title={course.is_archived?'Мұрағаттан шығару':'Курсты мұрағаттау'}><p className="text-sm text-muted">{course.is_archived?'Курс жоба ретінде қалпына келтіріледі.':'Курс жариялаудан алынады. Материалдар, тіркелімдер мен нәтижелер сақталады. Сынақ ҰБТ-ның жеке рұқсаттары өзгермейді.'}</p>{actionError&&<ErrorState message={actionError}/>}<div className="mt-4 flex justify-end gap-2"><Button variant="outline" disabled={archiveBusy} onClick={()=>setArchiveOpen(false)}>Бас тарту</Button><Button disabled={archiveBusy} onClick={()=>void archiveCourse()}>{archiveBusy?'Сақталуда…':'Растау'}</Button></div></Modal>
 
         {user?.role === 'admin' && <Modal open={subjectSettingsOpen} onClose={() => setSubjectSettingsOpen(false)} title="Курс параметрлері">
           <Card className="space-y-3 border-primary/20 bg-primary-soft/30">
@@ -521,7 +505,7 @@ export default function CoursePage() {
           </Card>
         </Modal>}
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title={t('addItem')}>
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Материал қосу">
         <form onSubmit={createItem} className="space-y-4">
           <Field label="Бөлім"><Select value={itemSectionId ?? ''} onChange={event => setItemSectionId(event.target.value ? Number(event.target.value) : null)}>
             <option value="">Бөлімге бөлінбеген материалдар</option>
@@ -532,7 +516,7 @@ export default function CoursePage() {
           </Field>
           <Field label={t('content')}>
             <Select value={itemType} onChange={(e) => setItemType(e.target.value as ItemType)}>
-              <option value="lesson">{t('lesson')}</option>
+              <option value="lesson">Сабақ / теория</option>
               <option value="quiz">Тараулық тест</option>
               <option value="homework">{t('homework')}</option>
             </Select>

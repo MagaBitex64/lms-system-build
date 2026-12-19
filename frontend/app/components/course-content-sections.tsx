@@ -1,14 +1,14 @@
 'use client'
 
-import {useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react'
-import {ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, FolderInput, MoreVertical, Pencil, PlusCircle, Trash2, Users} from 'lucide-react'
+import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react'
+import {ArrowDown, ArrowUp, Copy, ChevronDown, ChevronRight, Folder, FolderInput, MoreVertical, Pencil, PlusCircle, Trash2, Users} from 'lucide-react'
 import {api} from '@/lib/api'
 import {groupCourseMaterials, type CourseSection, type SectionMaterial} from '@/lib/course-sections'
 import {Button, DropdownMenu, ErrorState, Field, Input, Modal, Select} from './ui'
 
 export type MaterialMoveAction = {label: string; icon?: ReactNode; onClick: () => void}
 
-export default function CourseContentSections<T extends SectionMaterial>({courseId, sections, items, isOwner, reload, onAdd, onAccess, renderItem}: {
+export default function CourseContentSections<T extends SectionMaterial>({courseId, sections, items, isOwner, reload, onAdd, onAccess, renderItem, query = '', createSectionRequest, onDuplicate}: {
   courseId: number
   sections: CourseSection[]
   items: T[]
@@ -16,9 +16,13 @@ export default function CourseContentSections<T extends SectionMaterial>({course
   reload: () => Promise<unknown>
   onAdd: (sectionId: number | null) => void
   onAccess?: (section: CourseSection) => void
+  query?: string
+  createSectionRequest?: number
+  onDuplicate?: (item: T) => void
   renderItem: (item: T, actions: MaterialMoveAction[]) => ReactNode
 }) {
   const groups = useMemo(() => groupCourseMaterials(sections, items), [sections, items])
+  const [dragged, setDragged] = useState<T | null>(null)
   const [expanded, setExpanded] = useState<Array<number | null>>([null])
   const [menuId, setMenuId] = useState<number | null>(null)
   const [editing, setEditing] = useState<{id: number | null; title: string} | null>(null)
@@ -28,6 +32,10 @@ export default function CourseContentSections<T extends SectionMaterial>({course
   const lock = useRef(false)
   const [error, setError] = useState<string | null>(null)
 
+  const lastCreateRequest = useRef(0)
+  useEffect(() => {if (isOwner && createSectionRequest != null && createSectionRequest > lastCreateRequest.current) {lastCreateRequest.current = createSectionRequest;setError(null);setEditing({id:null,title:''})}}, [createSectionRequest,isOwner])
+  const search = query.trim().toLocaleLowerCase('kk')
+  function matching(group: typeof groups[number]) {return search && !group.title.toLocaleLowerCase('kk').includes(search) ? group.items.filter(item=>item.title.toLocaleLowerCase('kk').includes(search)) : group.items}
   async function perform(job: () => Promise<unknown>, done?: () => void) {
     if (lock.current) return
     lock.current = true
@@ -67,12 +75,13 @@ export default function CourseContentSections<T extends SectionMaterial>({course
   }
 
   return <div className="space-y-3">
-    {isOwner && <div className="flex justify-end"><Button variant="outline" size="sm" disabled={busy} onClick={() => {setError(null);setEditing({id: null, title: ''})}}><PlusCircle size={15} />Бөлім қосу</Button></div>}
+    {isOwner && createSectionRequest === undefined && <div className="flex justify-end"><Button variant="outline" size="sm" disabled={busy} onClick={() => {setError(null);setEditing({id: null, title: ''})}}><PlusCircle size={15} />Бөлім қосу</Button></div>}
     {error && !editing && !moving && <ErrorState message={error} />}
-    {groups.filter(group => group.id != null || group.items.length || !sections.length).map((group, index) => {
-      const open = expanded.includes(group.id)
+    {groups.filter(group => group.id != null || group.items.length || !!dragged).filter(group => !search || group.title.toLocaleLowerCase('kk').includes(search) || matching(group).length).map(group => {
+      const index = groups.findIndex(candidate=>candidate.id===group.id)
+      const open = !!search || expanded.includes(group.id)
       const panelId = `course-${courseId}-section-${group.id ?? 'ungrouped'}`
-      return <section key={group.id ?? 'ungrouped'} className="min-w-0 rounded-xl border border-border bg-surface">
+      return <section key={group.id ?? 'ungrouped'} className="min-w-0 rounded-xl border border-border bg-surface" onDragOver={event=>{if(isOwner&&dragged&&!search){event.preventDefault();event.dataTransfer.dropEffect='move'}}} onDrop={event=>{if(!isOwner||!dragged||search||busy)return;event.preventDefault();const item=dragged;setDragged(null);if((item.section_id??null)!==group.id)void perform(()=>api(`/courses/items/${item.id}/section`,{method:'PATCH',body:{section_id:group.id}}),()=>setExpanded(previous=>[...new Set([...previous,group.id])]))}}>
         <div className="flex flex-col gap-2 rounded-xl bg-surface-muted p-3 sm:flex-row sm:items-center">
           <button type="button" className="grid w-full min-w-0 grid-cols-[18px_minmax(0,1fr)_16px] items-center gap-x-2 gap-y-1 text-left text-sm font-semibold sm:w-auto sm:flex-1 sm:grid-cols-[18px_minmax(0,1fr)_auto_16px]" aria-expanded={open} aria-controls={panelId}
             onClick={() => setExpanded(previous => open ? previous.filter(id => id !== group.id) : [...previous, group.id])}>
@@ -98,14 +107,17 @@ export default function CourseContentSections<T extends SectionMaterial>({course
           </div>}
         </div>
         <div id={panelId} hidden={!open}>
-          {open && <div className="space-y-2 p-2">{group.items.length ? group.items.map((item, itemIndex) => <div key={item.id}>{renderItem(item, isOwner && !busy ? [
+          {open && <div className="space-y-2 p-2">{group.items.length ? matching(group).map(item => {const itemIndex=group.items.findIndex(candidate=>candidate.id===item.id);return <div key={item.id} draggable={isOwner&&!busy&&!search} onDragStart={event=>{if(!isOwner)return;event.dataTransfer.setData('text/plain',String(item.id));event.dataTransfer.effectAllowed='move';setDragged(item)}} onDragEnd={()=>setDragged(null)}>{renderItem(item, isOwner && !busy ? [
             ...(itemIndex > 0 ? [{label: 'Жоғары жылжыту', icon: <ArrowUp size={15} />, onClick: () => reorderMaterial(group, itemIndex, -1)}] : []),
             ...(itemIndex < group.items.length - 1 ? [{label: 'Төмен жылжыту', icon: <ArrowDown size={15} />, onClick: () => reorderMaterial(group, itemIndex, 1)}] : []),
+            ...(onDuplicate ? [{label:'Материалдың көшірмесін жасау',icon:<Copy size={15}/>,onClick:()=>onDuplicate(item)}] : []),
             {label: 'Басқа бөлімге көшіру', icon: <FolderInput size={15} />, onClick: () => {setError(null);setMoving(item);setDestination(item.section_id == null ? '' : String(item.section_id))}},
-          ] : [])}</div>) : <p className="p-2 text-sm text-muted">Бұл бөлімде материал жоқ.</p>}</div>}
+          ] : [])}</div>}) : <p className="p-2 text-sm text-muted">Бұл бөлімде материал жоқ.</p>}</div>}
         </div>
       </section>
     })}
+    {!groups.some(group=>group.id!=null||group.items.length) && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">Әзірге материалдар жоқ. {isOwner?'Материал немесе бөлім қосыңыз.':''}</p>}
+    {search&&!groups.some(group=>matching(group).length||group.id!=null&&group.title.toLocaleLowerCase('kk').includes(search))&&<p className="text-sm text-muted">Іздеу нәтижесі жоқ.</p>}
     <Modal open={!!editing} onClose={() => {if (!busy) setEditing(null)}} closeDisabled={busy} title={editing?.id == null ? 'Бөлім қосу' : 'Бөлім атауын өзгерту'}>
       <form onSubmit={saveSection} className="space-y-4">
         <Field label="Бөлім атауы"><Input value={editing?.title ?? ''} maxLength={200} required onChange={event => setEditing(previous => previous && {...previous, title: event.target.value})} /></Field>
