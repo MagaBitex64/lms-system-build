@@ -104,10 +104,10 @@ jobs:
       - name: Verify production safety and update the stack
         run: |
           scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes deploy/new-vps-preflight.sh deploy/exam-window.sql root@93.171.232.103:/root/lms-system-build/
-          ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.171.232.103 bash -s <<'REMOTE'
+          cat > /tmp/fenomen-rollout.sh <<'REMOTE'
           set -eu
           cd /root/lms-system-build
-          sh ./new-vps-preflight.sh ./exam-window.sql
+          sh ./new-vps-preflight.sh ./exam-window.sql </dev/null
           tar -xzf .deploy-source.tar.gz
           rm .deploy-source.tar.gz
           docker compose --env-file .env -f docker-compose.npm.yml build backend frontend
@@ -115,4 +115,7 @@ jobs:
           printf 'Active or ambiguous exam attempts before rollout: %s\n' "$active"
           test "$active" = 0
           docker compose --env-file .env -f docker-compose.npm.yml up -d --no-build --wait
+          echo "Production rollout completed"
           REMOTE
+          scp -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes /tmp/fenomen-rollout.sh root@93.171.232.103:/root/lms-system-build/.deploy-rollout.sh
+          ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes root@93.171.232.103 'bash /root/lms-system-build/.deploy-rollout.sh </dev/null'
