@@ -633,49 +633,107 @@ async def get_access_results(access_id: int, user: dict = Depends(require_admin)
 
 
 @router.get("/leaderboard")
-async def get_ent_leaderboard(user: dict = Depends(get_current_user)):
+async def get_ent_leaderboard(
+    mode: Literal['best', 'attempts'] = 'best',
+    period: Literal['all', 'week', 'month'] = 'all',
+    group_id: int | None = Query(None, gt=0),
+    q: str = Query('', max_length=200),
+    student_id: int | None = Query(None, gt=0),
+    category: str | None = Query(None, max_length=50),
+    page: int = Query(1, ge=1, le=10000),
+    user: dict = Depends(get_current_user),
+):
     await finalize_expired()
     pool = await get_pool()
+    if category is not None and category != 'general' and category not in SUBJECT_LABELS:
+        raise HTTPException(422, 'Рейтинг пәні дұрыс емес')
+    if student_id is not None and user['role'] != 'admin' and (user['role'] != 'student' or student_id != user['id']):
+        raise HTTPException(403, 'Нәтижелерге рұқсат жоқ')
+    groups = await pool.fetch("""SELECT DISTINCT g.id,g.code,g.title FROM groups g WHERE $1='admin'
+        OR ($1='student' AND EXISTS(SELECT 1 FROM group_students gs WHERE gs.group_id=g.id AND gs.student_id=$2))
+        OR ($1='teacher' AND EXISTS(SELECT 1 FROM course_groups cg JOIN courses c ON c.id=cg.course_id WHERE cg.group_id=g.id AND c.teacher_id=$2))
+        ORDER BY g.code,g.id""", user['role'],user['id'])
+    allowed_groups = [g['id'] for g in groups]
+    if group_id is not None and group_id not in allowed_groups:
+        raise HTTPException(403, 'Топқа рұқсат жоқ')
+    # Calendar weeks/months use school time, regardless of browser/server timezone.
     rows = await pool.fetch("""WITH base AS (
         SELECT t.id attempt_id,t.student_id,u.full_name,t.total_score,t.submitted_at,t.started_at,
-            v.title variant_title,COALESCE(t.snapshot->>'exam_mode',v.exam_mode,'full') exam_mode,
+            COALESCE(t.snapshot->>'title',v.title) variant_title,
+            COALESCE(t.snapshot->>'exam_mode',v.exam_mode,'full') exam_mode,
+            t.snapshot->>'max_score' snapshot_max,
             CASE WHEN t.scores_by_subject <> '{}'::jsonb THEN t.scores_by_subject
             WHEN COALESCE(t.snapshot->>'exam_mode',v.exam_mode)='single' THEN
-                jsonb_build_object(COALESCE(t.snapshot->>'single_subject',v.single_subject),t.total_score)
+                jsonb_build_object(COALESCE(t.snapshot->>'single_subject',v.single_subject,'unknown'),t.total_score)
             ELSE jsonb_build_object('kaz_history',t.kaz_history_score,'reading',t.reading_score,'math_literacy',t.math_score)
                  || jsonb_build_object(COALESCE($1::jsonb->t.combination->>0,'unknown1'),t.subject1_score,
                                        COALESCE($1::jsonb->t.combination->>1,'unknown2'),t.subject2_score) END scores
         FROM ent_trial_attempts t JOIN users u ON u.id=t.student_id AND u.role='student'
         LEFT JOIN ent_variants v ON v.id=t.variant_id WHERE t.status='submitted'
+        AND ($3='all' OR t.submitted_at >= (date_trunc(CASE WHEN $3='week' THEN 'week' ELSE 'month' END, now() AT TIME ZONE 'Asia/Almaty') AT TIME ZONE 'Asia/Almaty'))
+        AND ($4::bigint IS NULL OR EXISTS(SELECT 1 FROM group_students gs WHERE gs.student_id=t.student_id AND gs.group_id=$4))
     ), entries AS (
-        SELECT 'general' category,b.*,total_score score FROM base b WHERE exam_mode='full'
+        SELECT 'general' category,b.*,total_score score FROM base b WHERE exam_mode='full' AND (snapshot_max IS NULL OR snapshot_max='140')
         UNION ALL SELECT x.key category,b.*,x.value::text::numeric score FROM base b
-            CROSS JOIN LATERAL jsonb_each(b.scores) x WHERE x.key=ANY($2::text[])
+            CROSS JOIN LATERAL jsonb_each(b.scores) x WHERE x.key=ANY($2::text[]) AND jsonb_typeof(x.value)='number'
+    ), numbered AS (
+        SELECT e.*,row_number() OVER(PARTITION BY category,student_id ORDER BY started_at,attempt_id) attempt_number,
+            count(*) OVER(PARTITION BY category,student_id) attempt_count,
+            row_number() OVER(PARTITION BY category,student_id ORDER BY score DESC,attempt_id) best_order,
+            row_number() OVER(PARTITION BY category,student_id ORDER BY submitted_at DESC NULLS LAST,attempt_id DESC) recent_order
+        FROM entries e WHERE score IS NOT NULL
     ), ranked AS (
-        SELECT e.*,row_number() OVER(PARTITION BY category ORDER BY score DESC,attempt_id) rank,
-            row_number() OVER(PARTITION BY category,student_id ORDER BY started_at,attempt_id) attempt_number,
-            count(*) OVER(PARTITION BY category,student_id) attempt_count FROM entries e
+        SELECT n.*,row_number() OVER(PARTITION BY category ORDER BY score DESC,attempt_id) rank
+        FROM numbered n WHERE $5='attempts' OR best_order=1
+    ), best_ranked AS (
+        SELECT n.*,row_number() OVER(PARTITION BY category ORDER BY score DESC,attempt_id) best_rank
+        FROM numbered n WHERE best_order=1
     ), stats AS (
-        SELECT category,count(DISTINCT student_id) participant_count,count(*) completed_attempt_count
-        FROM entries GROUP BY category
-    ) SELECT r.*,s.participant_count,s.completed_attempt_count FROM ranked r JOIN stats s USING(category)
-      WHERE rank<=100 ORDER BY category,rank""",json.dumps(COMBINATIONS),list(SUBJECT_LABELS))
+        SELECT category,count(DISTINCT student_id) participant_count,count(*) completed_attempt_count,
+            round(avg(score),2) average_score,max(score) best_score FROM numbered GROUP BY category
+    ), visible AS (
+        SELECT r.*,row_number() OVER(PARTITION BY category ORDER BY rank) matching_row,
+            count(*) OVER(PARTITION BY category) matching_count FROM ranked r
+        WHERE ($6='' OR strpos(lower(full_name),lower($6))>0)
+          AND ($7::bigint IS NULL OR student_id=$7)
+          AND ($8::text IS NULL OR category=$8)
+    ), matches AS (SELECT category,count(*) matching_total FROM visible GROUP BY category), personal AS (
+        SELECT b.category,b.best_rank,b.score personal_best,b.attempt_count personal_attempts,
+            max(n.score) FILTER(WHERE n.recent_order=1) recent_score,
+            max(n.score) FILTER(WHERE n.recent_order=2) previous_score
+        FROM best_ranked b JOIN numbered n ON n.category=b.category AND n.student_id=b.student_id
+        WHERE b.student_id=$9 GROUP BY b.category,b.best_rank,b.score,b.attempt_count
+    ) SELECT s.*,v.*,COALESCE(m.matching_total,0) matching_total,p.best_rank,p.personal_best,p.personal_attempts,p.recent_score,p.previous_score,
+        COALESCE((SELECT array_agg(g.code ORDER BY g.code) FROM group_students gs JOIN groups g ON g.id=gs.group_id
+                  WHERE gs.student_id=v.student_id AND gs.group_id=ANY($12::bigint[])),ARRAY[]::text[]) group_codes
+      FROM stats s LEFT JOIN visible v ON v.category=s.category AND v.matching_row BETWEEN $10 AND $11
+      LEFT JOIN matches m ON m.category=s.category LEFT JOIN personal p ON p.category=s.category ORDER BY s.category,v.rank""",
+        json.dumps(COMBINATIONS),list(SUBJECT_LABELS),period,group_id,mode,q.strip(),student_id,category,
+        user['id'] if user['role']=='student' else None,(page-1)*100+1,page*100,allowed_groups)
     subject_max = {subject:sum(slot['max_points'] for slot in subject_blueprint(subject)['slots']) for subject in SUBJECT_LABELS}
-    categories = {'general': {'label':'Жалпы ҰБТ','max_score':140,'participant_count':0,'completed_attempt_count':0,'items':[]}}
-    for subject,label in SUBJECT_LABELS.items():
-        categories[subject] = {'subject':subject,'label':label,'max_score':subject_max[subject], 'participant_count':0,'completed_attempt_count':0,'items':[]}
+    categories = {key: {'label': label,'max_score': maximum,'participant_count':0,'completed_attempt_count':0,
+        'average_score':None,'best_score':None,'matching_count':0,'personal':None,'items':[]}
+        for key,label,maximum in [('general','Жалпы ҰБТ',140),*((key,label,subject_max[key]) for key,label in SUBJECT_LABELS.items())]}
+    for key in SUBJECT_LABELS: categories[key]['subject']=key
     for row in rows:
-        category = categories[row['category']]
-        category['participant_count'] = row['participant_count']
-        category['completed_attempt_count'] = row['completed_attempt_count']
-        scores = decoded(row['scores'])
-        parts = [{'subject':key,'label':SUBJECT_LABELS[key],'score':float(scores[key]),'max_score':subject_max[key],
-                  'percentage':round(float(scores[key])/subject_max[key]*100,2)} for key in SUBJECT_LABELS if key in scores and scores[key] is not None]
-        category['items'].append({'attempt_id':row['attempt_id'],'student_id':row['student_id'],'full_name':row['full_name'],
-            'score':float(row['score']),'max_score':category['max_score'],'percentage':round(float(row['score'])/category['max_score']*100,2),
-            'submitted_at':row['submitted_at'],'variant_title':row['variant_title'],'attempt_number':row['attempt_number'],
-            'attempt_count':row['attempt_count'],'rank':row['rank'],'subjects':parts})
-    return {'general':categories['general'],'subjects':[categories[key] for key in SUBJECT_LABELS],'limit':100}
+        # Both stats and visible contain category, so use the stats value by column index.
+        group = categories[row[0]]
+        for key in ('participant_count','completed_attempt_count','average_score','best_score'):
+            group[key]=float(row[key]) if key in ('average_score','best_score') and row[key] is not None else row[key]
+        if row['best_rank'] is not None:
+            group['personal']={'rank':row['best_rank'],'best_score':float(row['personal_best']), 'attempt_count':row['personal_attempts'],
+                'recent_score':float(row['recent_score']), 'previous_score':float(row['previous_score']) if row['previous_score'] is not None else None}
+        group['matching_count']=row['matching_total']
+        if row['attempt_id'] is None: continue
+        detailed = user['role']=='admin' or (user['role']=='student' and row['student_id']==user['id'])
+        scores=decoded(row['scores']) if detailed else {}
+        parts=[{'subject':key,'label':SUBJECT_LABELS[key],'score':float(scores[key]),'max_score':subject_max[key],
+                'percentage':round(float(scores[key])/subject_max[key]*100,2)} for key in SUBJECT_LABELS if key in scores and scores[key] is not None]
+        group['items'].append({'attempt_id':row['attempt_id'] if detailed else None,'student_id':row['student_id'],'full_name':row['full_name'],
+            'score':float(row['score']),'max_score':group['max_score'],'percentage':round(float(row['score'])/group['max_score']*100,2),
+            'submitted_at':row['submitted_at'] if detailed else None,'variant_title':row['variant_title'] if detailed else None,
+            'attempt_number':row['attempt_number'],'attempt_count':row['attempt_count'],'rank':row['rank'],'subjects':parts,'groups':list(row['group_codes'])})
+    return {'general':categories['general'],'subjects':[categories[key] for key in SUBJECT_LABELS],'limit':100,'groups':[dict(g) for g in groups]}
 
 
 @router.get('/admin/attempts/{attempt_id}/review')

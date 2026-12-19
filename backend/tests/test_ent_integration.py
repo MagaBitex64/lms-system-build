@@ -196,7 +196,7 @@ class EntIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["subjects"]), 5)
         self.assertNotIn("Формула: {{image}} жауапты таңдаңыз", json.dumps(result, ensure_ascii=False))
         self.assertNotIn("is_correct", json.dumps(result, ensure_ascii=False))
-        leaderboard = (await self.client.get("/ent-trial/leaderboard")).json()
+        leaderboard = (await self.client.get("/ent-trial/leaderboard?mode=attempts")).json()
         general_rank = next(item for item in leaderboard["general"]["items"]
                             if item["student_id"] == self.users["student"]["id"])
         self.assertEqual(general_rank["rank"], 1)
@@ -385,7 +385,7 @@ class EntIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "subject": "mathematics", "label": "Математика", "score": 20.0,
             "max_score": 50, "percentage": 40.0,
         }])
-        leaderboard = (await self.client.get("/ent-trial/leaderboard")).json()
+        leaderboard = (await self.client.get("/ent-trial/leaderboard?mode=attempts")).json()
         self.assertEqual(leaderboard["general"]["participant_count"], 0)
         math_top = next(group for group in leaderboard["subjects"] if group["subject"] == "mathematics")
         self.assertEqual(math_top["participant_count"], 1)
@@ -404,7 +404,7 @@ class EntIntegrationTests(unittest.IsolatedAsyncioTestCase):
         }])
 
         self.actor = self.users["student"]
-        self.assertEqual((await self.client.get("/ent-trial/leaderboard")).status_code, 200)
+        self.assertEqual((await self.client.get("/ent-trial/leaderboard?mode=attempts")).status_code, 200)
 
         await self.conn.execute("UPDATE ent_trial_accesses SET expires_at=now()-interval '1 second' WHERE id=$1", access_id)
         blocked = await self.client.post(f"/ent-trial/accesses/{access_id}/start")

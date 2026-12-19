@@ -317,7 +317,7 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         for i in range(110):
             aid=await self.pool.fetchval("""INSERT INTO ent_trial_attempts(access_id,student_id,combination,snapshot,status,submitted_at,total_score,scores_by_subject)
                 VALUES($1,$2,'infmat',$3::jsonb,'submitted',now(),$4,'{"mathematics":20}'::jsonb) RETURNING id""",access,self.users['student']['id'],json.dumps(snapshot),i)
-        r=await self.request('GET','/ent-trial/leaderboard');self.assertEqual(r.status_code,200,r.text)
+        r=await self.request('GET','/ent-trial/leaderboard?mode=attempts');self.assertEqual(r.status_code,200,r.text)
         general=r.json()['general'];self.assertEqual(len(general['items']),100);self.assertEqual(general['completed_attempt_count'],110);self.assertEqual(general['participant_count'],1);self.assertEqual(general['items'][0]['score'],109)
         await self.pool.executemany("INSERT INTO ent_proctor_events(attempt_id,event_type) VALUES($1,'copy')",[(aid,) for _ in range(205)])
         r=await self.request('GET',f'/ent-trial/admin/attempts/{aid}/proctor-events?page=3','admin');self.assertEqual(len(r.json()['items']),5);self.assertEqual(r.json()['total'],205)
