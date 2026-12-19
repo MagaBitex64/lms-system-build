@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS courses (
     description TEXT NOT NULL DEFAULT '',
     announcement TEXT NOT NULL DEFAULT '',
     ent_subject TEXT,
+    grade_level TEXT,
     is_published BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -369,6 +370,7 @@ CREATE INDEX IF NOT EXISTS idx_ent_answers_attempt ON ent_trial_answers(attempt_
 
 MIGRATIONS = [
     "ALTER TABLE courses ADD COLUMN IF NOT EXISTS ent_subject TEXT",
+    "ALTER TABLE courses ADD COLUMN IF NOT EXISTS grade_level TEXT",
     "CREATE TABLE IF NOT EXISTS ent_variants (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', combination TEXT NOT NULL DEFAULT 'infmat', created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     "ALTER TABLE ent_questions ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES ent_variants(id) ON DELETE CASCADE",
     "ALTER TABLE ent_questions ADD COLUMN IF NOT EXISTS question_type TEXT NOT NULL DEFAULT 'single_choice'",

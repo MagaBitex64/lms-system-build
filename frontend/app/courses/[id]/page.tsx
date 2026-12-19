@@ -102,6 +102,7 @@ type Course = {
   title: string
   description: string
   announcement?: string
+  grade_level?: string | null
   teacher_name: string
   teacher_id?: number
   is_published: boolean
@@ -135,6 +136,10 @@ export default function CoursePage() {
   const { data: course, error, isLoading, mutate } = useSWR<Course>(id ? `/courses/${id}` : null, fetcher)
 
   const { mutate: refreshCache } = useSWRConfig()
+  const [announcementOpen, setAnnouncementOpen] = useState(false)
+  const [announcementDraft, setAnnouncementDraft] = useState('')
+  const [announcementSaving, setAnnouncementSaving] = useState(false)
+  const [announcementError, setAnnouncementError] = useState<string | null>(null)
   const [publicationOpen, setPublicationOpen] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const publicationBusy = useRef(false)
@@ -172,6 +177,18 @@ export default function CoursePage() {
   const isOwner = !!course.is_owner
   const courseId = course.id
   const currentEntSubject = course.ent_subject || ''
+  async function saveAnnouncement() {
+    if (announcementSaving) return
+    setAnnouncementSaving(true)
+    setAnnouncementError(null)
+    try {
+      const updated = await api<{announcement: string}>(`/courses/${courseId}/announcement`, {method: 'PATCH', body: {announcement: announcementDraft}})
+      await mutate(current => current ? {...current, announcement: updated.announcement} : current, {revalidate: false})
+      setAnnouncementOpen(false)
+    } catch (err) {
+      setAnnouncementError((err as Error).message || t('errorOccurred'))
+    } finally { setAnnouncementSaving(false) }
+  }
 
   async function togglePublication() {
     if (!course || !isOwner || publicationBusy.current) return
@@ -311,12 +328,13 @@ export default function CoursePage() {
                 {course.enrollment_status && <Badge tone={course.enrollment_status === 'approved' ? 'success' : 'warning'}>{t(course.enrollment_status as TKey)}</Badge>}
               </div>
               <h1 className={styles.heroTitle}>{course.title}</h1>
+              {course.grade_level && <p className="text-sm text-muted">{course.grade_level === 'ent' ? 'ҰБТ-ға дайындық' : `${course.grade_level}-сынып`}</p>}
               {course.description && <p className={styles.heroDescription}>{course.description}</p>}
             </div>
             {isOwner && <div className={styles.heroActions}>
               <div className={styles.menuAnchor}>
                 <button type="button" className={styles.menuTrigger} aria-label={t('courseOptions')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreVertical size={18} /></button>
-                <DropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} items={[{label:course.is_published ? 'Жариялаудан алып тастау' : 'Жариялау',icon:course.is_published ? <EyeOff size={16} /> : <Eye size={16} />,onClick:()=>{setPublicationError(null);setPublicationOpen(true)}},...(user?.role === 'admin' ? [{label:'Курс параметрлері',icon:<Settings2 size={16} />,onClick:()=>{setEntSubjectDraft(currentEntSubject);setSubjectConfirmed(false);setEntSubjectError(null);setSubjectSettingsOpen(true)}}] : []),{label:t('deleteCourse'),icon:<Trash size={16} />,destructive:true,onClick:()=>setDeleteModalOpen(true)}]} />
+                <DropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} items={[{label: 'Хабарландыруды өңдеу', icon: <Megaphone size={16} />, onClick: () => {setAnnouncementDraft(course.announcement ?? ''); setAnnouncementError(null); setAnnouncementOpen(true)}}, {label:course.is_published ? 'Жариялаудан алып тастау' : 'Жариялау',icon:course.is_published ? <EyeOff size={16} /> : <Eye size={16} />,onClick:()=>{setPublicationError(null);setPublicationOpen(true)}},...(user?.role === 'admin' ? [{label:'Курс параметрлері',icon:<Settings2 size={16} />,onClick:()=>{setEntSubjectDraft(currentEntSubject);setSubjectConfirmed(false);setEntSubjectError(null);setSubjectSettingsOpen(true)}}] : []),{label:t('deleteCourse'),icon:<Trash size={16} />,destructive:true,onClick:()=>setDeleteModalOpen(true)}]} />
               </div>
               <Button asChild variant="outline"><Link href={`/teacher/courses/${courseId}/gradebook`}>{t('gradebook')}</Link></Button>
               <Button onClick={() => setAddOpen(true)}><PlusCircle size={16} />{t('addItem')}</Button>
@@ -343,6 +361,11 @@ export default function CoursePage() {
       </Modal>
       {actionError && <ErrorState message={actionError} />}
 
+      <Modal open={announcementOpen} onClose={() => { if (!announcementSaving) setAnnouncementOpen(false) }} closeDisabled={announcementSaving} title="Хабарландыру">
+        <Field label="Хабарландыру мәтіні"><Textarea value={announcementDraft} onChange={e => setAnnouncementDraft(e.target.value)} rows={4} maxLength={5000} disabled={announcementSaving} /></Field>
+        {announcementError && <ErrorState message={announcementError} />}
+        <div className="mt-4 flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={announcementSaving} onClick={() => setAnnouncementOpen(false)}>{t('cancel')}</Button><Button disabled={announcementSaving} onClick={() => void saveAnnouncement()}>{announcementSaving ? t('loading') : 'Сақтау'}</Button></div>
+      </Modal>
       {course.announcement && (
         <Card className="flex gap-3 border-primary/20 bg-primary-soft/50">
           <Megaphone size={20} className="mt-0.5 shrink-0 text-primary" />

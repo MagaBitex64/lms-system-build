@@ -30,6 +30,15 @@ class CourseIn(BaseModel):
     ent_subject: str | None = None
 
 
+class CourseCreateIn(CourseIn):
+    teacher_id: int | None = Field(default=None, gt=0)
+    grade_level: str | None = Field(default=None, pattern=r"^(?:[1-9]|10|11|ent)$")
+
+
+class CourseAnnouncementIn(BaseModel):
+    announcement: str = Field(max_length=5000)
+
+
 class CourseSubjectIn(BaseModel):
     confirm_subject_change: bool = False
     subject: str = Field(min_length=1, max_length=50)
@@ -154,24 +163,50 @@ async def my_courses(user: dict = Depends(get_current_user)):
 
 # ---------- Course CRUD (teacher) ----------
 
+@router.get("/available-teachers")
+async def available_teachers(user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    rows = await pool.fetch("SELECT id, full_name FROM users WHERE role='teacher' AND NOT is_blocked ORDER BY full_name, id")
+    return [dict(row) for row in rows]
+
+
 @router.post("")
-async def create_course(data: CourseIn, user: dict = Depends(require_teacher)):
+async def create_course(data: CourseCreateIn, user: dict = Depends(require_teacher)):
     if data.ent_subject is not None and data.ent_subject not in SUBJECT_LABELS:
         raise HTTPException(status_code=422, detail="Дұрыс ҰБТ пәнін таңдаңыз")
+    if not data.title.strip():
+        raise HTTPException(422, "Курс атауын енгізіңіз")
+    teacher_id = data.teacher_id or user["id"]
+    if teacher_id != user["id"] and user["role"] != "admin":
+        raise HTTPException(403, "Мұғалімді тек әкімші тағайындай алады")
     pool = await get_pool()
     row = await pool.fetchrow(
         """
-        INSERT INTO courses (teacher_id, title, description, announcement, is_published, ent_subject)
-        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
+        INSERT INTO courses (teacher_id, title, description, announcement, is_published, ent_subject, grade_level)
+        SELECT id, $2, $3, $4, $5, $6, $7 FROM users
+        WHERE id = $1 AND NOT is_blocked AND (role = 'teacher' OR id = $8)
+        RETURNING *
         """,
-        user["id"],
+        teacher_id,
         data.title.strip(),
         data.description,
         data.announcement,
         data.is_published,
         data.ent_subject,
+        data.grade_level,
+        user["id"],
     )
+    if row is None:
+        raise HTTPException(422, "Белсенді мұғалімді таңдаңыз")
     return dict(row) | {"created_at": str(row["created_at"])}
+
+
+@router.patch("/{course_id}/announcement")
+async def update_course_announcement(course_id: int, data: CourseAnnouncementIn, user: dict = Depends(require_teacher)):
+    await ensure_course_owner(user, course_id)
+    pool = await get_pool()
+    await pool.execute("UPDATE courses SET announcement=$2 WHERE id=$1", course_id, data.announcement.strip())
+    return {"announcement": data.announcement.strip()}
 
 
 @router.put("/{course_id}/ent-subject")
@@ -264,6 +299,7 @@ async def course_detail(course_id: int, user: dict = Depends(get_current_user)):
             "id": course["id"],
             "title": course["title"],
             "description": course["description"],
+            "grade_level": course["grade_level"],
             "teacher_name": course["teacher_name"],
             "is_published": course["is_published"],
             "enrollment_status": e["status"] if e else None,
@@ -431,6 +467,7 @@ async def course_detail(course_id: int, user: dict = Depends(get_current_user)):
         "id": course["id"],
         "title": course["title"],
         "description": course["description"],
+        "grade_level": course["grade_level"],
         "announcement": course["announcement"],
         "teacher_id": course["teacher_id"],
         "teacher_name": course["teacher_name"],
