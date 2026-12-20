@@ -5,12 +5,14 @@ import datetime as dt
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel, Field
 
 from core.access import ensure_course_owner
 from core.db import get_pool
 from core.exam_lifecycle import lifecycle, timing
+from core.ent_authoring import document_text, parse_tagged, export_document, assemble
+from storage.local import storage, FileValidationError
 from core.ent_review import answer_review, verified_points, saved_subject_scores
 from fastapi.responses import Response
 from io import BytesIO
@@ -48,7 +50,7 @@ class QuestionIn(BaseModel):
     position: int = Field(ge=0, le=39)
     prompt: str = Field(max_length=10000)
     question_type: Literal["single_choice", "context", "matching", "multi_choice"]
-    difficulty: Literal["A", "B", "C"]
+    difficulty: Literal["A", "B", "C"] | None = None
     image_url: str = Field(default="", max_length=2000, pattern=r"^(https?://[^\s]+|/[^/\s][^\s]*|)$")
     image_file_id: int | None = None
     image_placement: Literal["before", "after", "marker"] = "after"
@@ -539,51 +541,193 @@ async def save_ent_question(data: QuestionIn, user: dict = Depends(require_teach
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
         v = await managed_variant_or_404(conn, data.variant_id, user, True)
-        rules = rules_for_variant(v)
-        slots = rules.get(data.subject, {}).get("slots", [])
-        if data.position >= len(slots):
-            raise HTTPException(422, "Пән немесе сұрақ нөмірі ҰБТ құрылымына сәйкес емес")
-        errors = question_issues(data.model_dump(), slots[data.position])
-        context_start = slots[data.position]["context_start"]
-        if context_start is not None:
-            block = next(c for c in rules[data.subject]["contexts"] if c["start"] == context_start)
-            text = await conn.fetchval("SELECT content FROM ent_contexts WHERE variant_id=$1 AND subject=$2 AND start_position=$3", data.variant_id, data.subject, context_start)
-            if not text or not text.strip():
-                errors.append(f"Алдымен №{block['start'] + 1}–{block['end'] + 1} үшін ортақ контекстті сақтаңыз")
-            elif block["word_range"] and not block["word_range"][0] <= len(text.split()) <= block["word_range"][1]:
-                errors.append(f"Ортақ контекст көлемі {block['word_range'][0]}–{block['word_range'][1]} сөз болуы тиіс")
-        if errors:
-            raise HTTPException(422, "; ".join(errors))
-        if data.image_file_id is not None and not await conn.fetchval(
-                "SELECT 1 FROM files WHERE id=$1 AND mime LIKE 'image/%' AND (owner_id=$2 OR $3)",
-                data.image_file_id, user["id"], user["role"] == "admin"):
-            raise HTTPException(422, "Жүктелген сурет табылмады немесе файл сурет емес")
-        if data.image_placement == "marker" and (data.image_file_id is not None or data.image_url) and "{{image}}" not in data.prompt:
-            raise HTTPException(422, "Мәтіндегі сурет орны үшін {{image}} белгісін қойыңыз")
-        await freeze_legacy(conn, data.variant_id)
-        ids = await conn.fetch("SELECT id FROM ent_questions WHERE variant_id=$1 AND subject=$2 AND position=$3 ORDER BY id", data.variant_id, data.subject, data.position)
-        if len(ids) > 1:
-            raise HTTPException(409, "Бұл орында бірнеше ескі сұрақ бар. Алдымен артық сұрақтарды жойыңыз.")
-        if ids:
-            qid = ids[0]["id"]
-            await conn.execute("""UPDATE ent_questions SET prompt=$2,question_type=$3,image_url=$4,explanation=$5,max_points=$6,difficulty=$7,
-                image_file_id=$8,image_placement=$9,image_width=$10,image_alt=$11,context_mode=$12,context_override=$13 WHERE id=$1""",
-                qid, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
-                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
-            await conn.execute("DELETE FROM ent_options WHERE question_id=$1", qid)
-            await conn.execute("DELETE FROM ent_matching_pairs WHERE question_id=$1", qid)
-        else:
-            qid = await conn.fetchval("""INSERT INTO ent_questions(variant_id,subject,position,prompt,question_type,image_url,explanation,max_points,difficulty,
-                image_file_id,image_placement,image_width,image_alt,context_mode,context_override)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id""", data.variant_id, data.subject,
-                data.position, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
-                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
-        for i, o in enumerate(data.options):
-            await conn.execute("INSERT INTO ent_options(question_id,text,is_correct,position) VALUES($1,$2,$3,$4)", qid, o.text.strip(), o.is_correct if data.question_type != "matching" else False, i)
-        if data.question_type == "matching":
-            for i, p in enumerate(data.matching_pairs):
-                await conn.execute("INSERT INTO ent_matching_pairs(question_id,left_text,right_text,position,correct_option_position) VALUES($1,$2,$3,$4,$5)", qid, p.left_text.strip(), data.options[p.correct_option_position].text.strip(), i, p.correct_option_position)
+        qid = await write_ent_question(conn, v, data, user)
     return {"ok": True, "id": qid}
+
+
+async def write_ent_question(conn, v, data: QuestionIn, user):
+    rules = rules_for_variant(v)
+    slots = rules.get(data.subject, {}).get("slots", [])
+    if data.position >= len(slots):
+        raise HTTPException(422, "Пән немесе сұрақ нөмірі ҰБТ құрылымына сәйкес емес")
+    errors = question_issues(data.model_dump(), slots[data.position])
+    context_start = slots[data.position]["context_start"]
+    if context_start is not None:
+        block = next(c for c in rules[data.subject]["contexts"] if c["start"] == context_start)
+        text = await conn.fetchval("SELECT content FROM ent_contexts WHERE variant_id=$1 AND subject=$2 AND start_position=$3", data.variant_id, data.subject, context_start)
+        if not text or not text.strip():
+            errors.append(f"Алдымен №{block['start'] + 1}–{block['end'] + 1} үшін ортақ контекстті сақтаңыз")
+        elif block["word_range"] and not block["word_range"][0] <= len(text.split()) <= block["word_range"][1]:
+            errors.append(f"Ортақ контекст көлемі {block['word_range'][0]}–{block['word_range'][1]} сөз болуы тиіс")
+    if errors:
+        raise HTTPException(422, "; ".join(errors))
+    if data.image_file_id is not None and not await conn.fetchval(
+            "SELECT 1 FROM files WHERE id=$1 AND mime LIKE 'image/%' AND (owner_id=$2 OR $3)",
+            data.image_file_id, user["id"], user["role"] == "admin"):
+        raise HTTPException(422, "Жүктелген сурет табылмады немесе файл сурет емес")
+    if data.image_placement == "marker" and (data.image_file_id is not None or data.image_url) and "{{image}}" not in data.prompt:
+        raise HTTPException(422, "Мәтіндегі сурет орны үшін {{image}} белгісін қойыңыз")
+    await freeze_legacy(conn, data.variant_id)
+    ids = await conn.fetch("SELECT id FROM ent_questions WHERE variant_id=$1 AND subject=$2 AND position=$3 ORDER BY id", data.variant_id, data.subject, data.position)
+    if len(ids) > 1:
+        raise HTTPException(409, "Бұл орында бірнеше ескі сұрақ бар. Алдымен артық сұрақтарды жойыңыз.")
+    if ids:
+        qid = ids[0]["id"]
+        await conn.execute("""UPDATE ent_questions SET prompt=$2,question_type=$3,image_url=$4,explanation=$5,max_points=$6,difficulty=COALESCE($7,difficulty),
+            image_file_id=$8,image_placement=$9,image_width=$10,image_alt=$11,context_mode=$12,context_override=$13 WHERE id=$1""",
+            qid, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
+            data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
+        await conn.execute("DELETE FROM ent_options WHERE question_id=$1", qid)
+        await conn.execute("DELETE FROM ent_matching_pairs WHERE question_id=$1", qid)
+    else:
+        qid = await conn.fetchval("""INSERT INTO ent_questions(variant_id,subject,position,prompt,question_type,image_url,explanation,max_points,difficulty,
+            image_file_id,image_placement,image_width,image_alt,context_mode,context_override)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id""", data.variant_id, data.subject,
+            data.position, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
+            data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
+    for i, o in enumerate(data.options):
+        await conn.execute("INSERT INTO ent_options(question_id,text,is_correct,position) VALUES($1,$2,$3,$4)", qid, o.text.strip(), o.is_correct if data.question_type != "matching" else False, i)
+    if data.question_type == "matching":
+        for i, p in enumerate(data.matching_pairs):
+            await conn.execute("INSERT INTO ent_matching_pairs(question_id,left_text,right_text,position,correct_option_position) VALUES($1,$2,$3,$4,$5)", qid, p.left_text.strip(), data.options[p.correct_option_position].text.strip(), i, p.correct_option_position)
+    return qid
+
+
+class BatchIn(BaseModel):
+    questions: list[QuestionIn] = Field(max_length=120)
+    contexts: list[dict] = Field(default_factory=list, max_length=12)
+
+
+class BankSaveIn(BaseModel):
+    subject: str | None = None
+    topic: str = Field(default="", max_length=200)
+
+
+async def write_batch(conn, variant, batch, user):
+    vid = variant["id"]
+    rules = rules_for_variant(variant)
+    existing, existing_contexts, _ = await content(conn, variant)
+    occupied = {(q["subject"], q["position"]) for q in existing}
+    context_keys = {(c["subject"], c["start_position"]) for c in existing_contexts}
+    for c in batch.contexts:
+        subject, start, text = c.get("subject"), c.get("start_position"), c.get("content")
+        if not isinstance(subject, str) or not isinstance(start, int) or not isinstance(text, str) or len(text) > 30000 or start not in [b["start"] for b in rules.get(subject, {}).get("contexts", [])]:
+            raise HTTPException(422, "Контекст пішімі қате")
+        if (subject, start) in context_keys:
+            raise HTTPException(409, "Бұл контекст бұрын толтырылған")
+        context_keys.add((subject, start))
+        await conn.execute("INSERT INTO ent_contexts(variant_id,subject,start_position,content) VALUES($1,$2,$3,$4)", vid, subject, start, text)
+    for q in batch.questions:
+        key = (q.subject, q.position)
+        if q.variant_id != vid or key in occupied:
+            raise HTTPException(409, "Сұрақ орны бос емес немесе қайталанған")
+        occupied.add(key)
+        await write_ent_question(conn, variant, q, user)
+
+
+@router.post("/admin/variants/{variant_id}/import-docx")
+async def preview_document(variant_id: int, file: UploadFile = File(...), user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await variant_or_404(conn, variant_id)
+    raw = await file.read(10*1024*1024+1)
+    if len(raw) > 10*1024*1024:
+        raise HTTPException(413, "Файл 10 МБ-тан аспауы керек")
+    try:
+        extension = storage.validate_content(file.filename or "", raw)
+        if extension not in (".docx", ".pdf"):
+            raise ValueError("Word немесе PDF таңдаңыз")
+        parsed = parse_tagged(document_text(raw, extension))
+        async with pool.acquire() as conn:
+            variant = await variant_or_404(conn, variant_id)
+            rules = rules_for_variant(variant)
+            existing, existing_contexts, _ = await content(conn, variant)
+        occupied = {(q["subject"], q["position"]) for q in existing}
+        errors = []
+        for q in parsed["questions"]:
+            subject, position = q["subject"], q["position"]
+            slots = rules.get(subject, {}).get("slots", [])
+            if position >= len(slots):
+                errors.append(f"{subject} №{position+1}: пән немесе нөмір қате")
+            elif (subject,position) in occupied:
+                errors.append(f"{subject} №{position+1}: орын бос емес")
+            else:
+                errors.extend(f"{subject} №{position+1}: {message}" for message in question_issues({**q, "image_file_id": q.get("image_file_id") or (1 if q.get("embedded_image") else None)},slots[position]))
+            occupied.add((subject,position))
+        return {**parsed, "warnings": errors}
+    except Exception as exc:
+        raise HTTPException(422, str(exc)[:500]) from exc
+
+
+@router.post("/admin/variants/{variant_id}/import-confirm")
+async def import_confirm(variant_id: int, data: BatchIn, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        variant = await variant_or_404(conn, variant_id, True)
+        await write_batch(conn, variant, data, user)
+    return {"count": len(data.questions)}
+
+
+@router.get("/admin/variants/{variant_id}/export-docx")
+async def export_variant(variant_id: int, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        variant = await variant_or_404(conn, variant_id)
+        questions, contexts, _ = await content(conn, variant)
+    return Response(export_document(questions, contexts), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": "attachment; filename=unt.docx"})
+
+
+@router.post("/admin/variants/{variant_id}/bank")
+async def save_to_bank(variant_id: int, data: BankSaveIn, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        variant = await variant_or_404(conn, variant_id, True)
+        questions, contexts, validation = await content(conn, variant)
+        count = 0
+        for subject, rule in rules_for_variant(variant).items():
+            if data.subject and subject != data.subject:
+                continue
+            subject_questions = {q["position"]: q for q in questions if q["subject"] == subject}
+            blocks = [(b["start"], b["end"], next((c["content"] for c in contexts if c["subject"] == subject and c["start_position"] == b["start"]), "")) for b in rule["contexts"]]
+            blocks += [(slot["position"], slot["position"], "") for slot in rule["slots"] if slot["context_start"] is None]
+            for start, end, context in blocks:
+                if any(position not in subject_questions or question_issues(subject_questions[position], rule["slots"][position]) for position in range(start,end+1)):
+                    continue
+                if rule["slots"][start]["context_start"] is not None and not context.strip():
+                    continue
+                items = []
+                for position in range(start, end+1):
+                    q = subject_questions[position]
+                    item = QuestionIn.model_validate({**q, "variant_id": variant_id}).model_dump(exclude={"variant_id","subject","position","difficulty"})
+                    items.append(item)
+                payload = json.dumps(items, ensure_ascii=False, sort_keys=True)
+                fingerprint = hashlib.sha256(json.dumps([subject, context, items], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+                inserted = await conn.fetchval("INSERT INTO ent_question_bank(subject,kind,topic,context,questions,fingerprint) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(fingerprint) DO NOTHING RETURNING id", subject, items[0]["question_type"], data.topic, context, payload, fingerprint)
+                count += int(inserted is not None)
+    return {"count": count}
+
+
+@router.get("/admin/bank")
+async def list_bank(subject: str | None = None, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    return {"items": [{**dict(row), "questions": decoded(row["questions"])} for row in await pool.fetch("SELECT id,subject,kind,topic,context,questions FROM ent_question_bank WHERE ($1::text IS NULL OR subject=$1) ORDER BY id DESC", subject)]}
+
+
+@router.post("/admin/variants/{variant_id}/assemble")
+async def assemble_variant(variant_id: int, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        variant = await variant_or_404(conn, variant_id, True)
+        bank = [{**dict(row), "questions": decoded(row["questions"])} for row in await conn.fetch("SELECT * FROM ent_question_bank")]
+        questions, contexts, missing = assemble(rules_for_variant(variant), bank)
+        if missing:
+            raise HTTPException(422, "Сұрақтар банкі жеткіліксіз: " + "; ".join(missing))
+        batch = BatchIn(questions=[QuestionIn(**q, variant_id=variant_id) for q in questions], contexts=contexts)
+        await write_batch(conn, variant, batch, user)
+        _, _, validation = await content(conn, variant)
+        if not validation["ready"]:
+            raise HTTPException(422, "Нұсқа ҰБТ құрылымына сәйкес емес")
+    return {"count": len(questions)}
 
 
 @router.delete("/admin/questions/{question_id}")

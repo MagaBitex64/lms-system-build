@@ -88,13 +88,13 @@ class EntRulesTests(unittest.TestCase):
             expected = sum(s == p["correct_option_id"] for p, s in zip(q["matching_pairs"], selected))
             self.assertEqual(score_question(q, answer), expected)
 
-    def test_validation_rejects_missing_context_wrong_type_duplicate_and_quota(self):
+    def test_validation_rejects_missing_context_wrong_type_and_duplicates(self):
         _, qs, contexts = fixture()
         self.assertFalse(validate_variant("infmat", qs, contexts[1:])["ready"])
         self.assertFalse(validate_variant("infmat", qs[:-1], contexts)["ready"])
         self.assertFalse(validate_variant("infmat", qs + [qs[0]], contexts)["ready"])
-        qs[0]["difficulty"] = "C"
-        self.assertFalse(validate_variant("infmat", qs, contexts)["ready"])
+        qs[0]["difficulty"] = None
+        self.assertTrue(validate_variant("infmat", qs, contexts)["ready"])
         q = copy.deepcopy(qs[0]); q["question_type"] = "matching"
         self.assertTrue(question_issues(q, blueprint("infmat")["kaz_history"]["slots"][0]))
         q = copy.deepcopy(qs[0]); q["options"].pop()

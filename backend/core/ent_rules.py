@@ -3,7 +3,6 @@
 Sources and intentionally unsupported formats: docs/ent-rules.md.
 This module has no I/O so the blueprint and every scoring branch can be tested.
 """
-from collections import Counter
 
 RULES_VERSION = "ent-2026-v1"
 DURATION_SECONDS = 240 * 60
@@ -89,8 +88,6 @@ def question_issues(question, slot):
         errors.append(f"Қажетті түрі: {slot['question_type']}")
     if not question.get("prompt", "").strip() and not (question.get("image_file_id") or question.get("image_url")):
         errors.append("Сұрақ мәтіні немесе суреті қажет")
-    if question.get("difficulty") not in ("A", "B", "C"):
-        errors.append("A, B немесе C күрделілігін таңдаңыз")
     options = question.get("options", [])
     if len(options) != slot["option_count"] or any(not o.get("text", "").strip() for o in options):
         errors.append(f"Толтырылған {slot['option_count']} жауап нұсқасы қажет")
@@ -136,10 +133,6 @@ def validate_variant(combination, questions, contexts, exam_mode="full", single_
                 message = f"Контекст көлемі: {block['word_range'][0]}–{block['word_range'][1]} сөз"
             if message:
                 issues.append({"subject": subject, "position": block["start"], "message": message})
-        counts = Counter(q.get("difficulty") for q in qs)
-        if any(counts[k] != n for k, n in rule["difficulty_quota"].items()):
-            quota = rule["difficulty_quota"]
-            issues.append({"subject": subject, "position": None, "message": f"Күрделілік квотасы: A={quota['A']}, B={quota['B']}, C={quota['C']}"})
     metrics = blueprint_metrics(rules)
     return {"ready": not issues, "issues": issues, **metrics}
 

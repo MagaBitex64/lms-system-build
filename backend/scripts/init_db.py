@@ -403,6 +403,16 @@ MIGRATIONS = [
 
 
 ENT_MIGRATIONS = [
+    """CREATE TABLE IF NOT EXISTS ent_question_bank (
+        id BIGSERIAL PRIMARY KEY,
+        subject TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        context TEXT NOT NULL DEFAULT '',
+        questions JSONB NOT NULL,
+        fingerprint TEXT NOT NULL UNIQUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""",
     "ALTER TABLE ent_trial_accesses ADD COLUMN IF NOT EXISTS extra_time_minutes INTEGER NOT NULL DEFAULT 0 CHECK (extra_time_minutes IN (0,40))",
     "ALTER TABLE ent_trial_accesses ADD COLUMN IF NOT EXISTS camera_required BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE ent_trial_accesses ADD COLUMN IF NOT EXISTS allow_retake BOOLEAN NOT NULL DEFAULT FALSE",

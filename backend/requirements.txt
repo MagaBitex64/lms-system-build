@@ -9,3 +9,5 @@ httpx==0.28.1
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.4
 alembic==1.20.0
+
+pypdf==6.21.4

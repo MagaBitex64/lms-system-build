@@ -402,9 +402,10 @@ export default function EntTrialListPage() {
         {adminTab === 'edit_variant' && (
           <section className="space-y-4" aria-label="Нұсқаны өңдеу">
           <Button variant="ghost" onClick={() => setAdminTab('variants')}><ArrowLeft size={16} />Нұсқаларға оралу</Button>
-          <h2 className="text-lg font-semibold">Нұсқаны өңдеу</h2>
+          <h2 className="text-lg font-semibold">{variants.find(v => v.id === editingVariantId)?.title || "Нұсқаны өңдеу"}</h2>
           <VariantEditor
             variantId={editingVariantId}
+            hideVariantSelect
             variants={variants}
             onSelectVariant={setEditingVariantId}
             onSaved={() => { void mutateVariants() }}
