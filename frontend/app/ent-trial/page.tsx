@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, useRef, type FormEvent } from 'react'
 import { useI18n } from '@/lib/i18n'
 import { useAuth } from '@/lib/auth'
 import { api, fetcher } from '@/lib/api'
@@ -16,6 +16,7 @@ import { type Rules } from '@/lib/ent'
 import { ExamArt, VariantCover } from './variant-art'
 import styles from './management.module.css'
 import StudentTests from './student-tests'
+import { ExamMonitor, ExamResults } from './exam-management-panels'
 
 export default function EntTrialListPage() {
   const { t } = useI18n()
@@ -30,7 +31,7 @@ export default function EntTrialListPage() {
   const { data: variantsData, isLoading: variantsLoading, mutate: mutateVariants } = useSWR<{ items: any[] }>(isAdmin ? '/ent-trial/variants' : null, fetcher)
   const { data: allAccessesData, mutate: mutateAdminAccesses } = useSWR<{ items: any[] }>(isAdmin ? '/ent-trial/admin/accesses' : null, fetcher)
   const { data: groupsData } = useAllGroups<{ id: number; code: string; title: string }>(isAdmin)
-  const [adminTab, setAdminTab] = useState<'variants' | 'grant_access' | 'edit_variant'>('variants')
+  const [adminTab, setAdminTab] = useState<'variants' | 'grant_access' | 'edit_variant' | 'monitor' | 'results'>('variants')
   const [editingVariantId, setEditingVariantId] = useState<number | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -55,7 +56,13 @@ export default function EntTrialListPage() {
   const [accessVarId, setAccessVarId] = useState<number | ''>('')
   const [accessCombo, setAccessCombo] = useState('infmat')
   const [accessTarget, setAccessTarget] = useState<'current_students' | 'global' | 'group' | 'student'>('current_students')
-  const [accessGroupId, setAccessGroupId] = useState<number | ''>('')
+  const [accessGroupIds, setAccessGroupIds] = useState<number[]>([])
+  const [grantOpen, setGrantOpen] = useState(false)
+  const [grantBusy, setGrantBusy] = useState(false)
+  const grantLock = useRef(false)
+  const [grantError, setGrantError] = useState('')
+  const [accessOpensAt, setAccessOpensAt] = useState('')
+  const [archiveFilter, setArchiveFilter] = useState(false)
   const [accessStudentIds, setAccessStudentIds] = useState<number[]>([])
   const [studentFilter, setStudentFilter] = useState('')
   const [extraTime, setExtraTime] = useState(false)
@@ -63,7 +70,7 @@ export default function EntTrialListPage() {
   const [accessExpiresAt, setAccessExpiresAt] = useState('')
   const [maxAttempts, setMaxAttempts] = useState<number | ''>(1)
   const { data: studentOptionsData, isLoading: studentOptionsLoading } = useSWR<{ groups: Array<{ id: number; code: string; title: string; students: Array<{ id: number; full_name: string; email: string }> }> }>(
-    isAdmin && accessTarget === 'student' ? '/ent-trial/admin/student-options' : null,
+    isAdmin && grantOpen ? '/ent-trial/admin/student-options' : null,
     fetcher,
   )
 
@@ -88,7 +95,9 @@ export default function EntTrialListPage() {
   const singleSubjectOptions = Array.from(new Set(
     variants.filter(v => v.exam_mode === 'single' && v.single_subject).map(v => String(v.single_subject)),
   )).sort((a, b) => (rulesData?.subject_labels[a] || a).localeCompare(rulesData?.subject_labels[b] || b, 'kk'))
+  const recipientCount = new Set((studentOptionsData?.groups || []).filter(g => accessTarget !== 'group' || accessGroupIds.includes(g.id)).flatMap(g => g.students.map(student => student.id))).size
   const filteredVariants = variants.filter(variant => {
+    if (Boolean(variant.is_archived) !== archiveFilter) return false
     const mode = variant.exam_mode === 'single' ? 'single' : 'full'
     if (variantModeFilter !== 'all' && mode !== variantModeFilter) return false
     if (!variantDetailFilter) return true
@@ -157,11 +166,15 @@ export default function EntTrialListPage() {
 
   async function handleGrantAccess(e: FormEvent) {
     e.preventDefault()
-    if (!accessVarId) return alert('Нұсқаны таңдаңыз')
-    if (accessTarget === 'group' && !accessGroupId) return alert('Топты таңдаңыз')
-    if (accessTarget === 'student' && accessStudentIds.length === 0) return alert('Кемінде бір оқушыны таңдаңыз')
+    if (!accessVarId) return setGrantError('Нұсқаны таңдаңыз')
+    if (accessTarget === 'group' && !accessGroupIds.length) return setGrantError('Топты таңдаңыз')
+    if (accessTarget === 'student' && accessStudentIds.length === 0) return setGrantError('Кемінде бір оқушыны таңдаңыз')
     const attemptLimit = Number(maxAttempts)
-    if (!Number.isInteger(attemptLimit) || attemptLimit < 1 || attemptLimit > 100) return alert('Тапсыру санын 1 мен 100 аралығында көрсетіңіз')
+    if (!Number.isInteger(attemptLimit) || attemptLimit < 1 || attemptLimit > 100) return setGrantError('Тапсыру санын 1 мен 100 аралығында көрсетіңіз')
+    if (grantLock.current) return
+    grantLock.current = true
+    setGrantBusy(true)
+    setGrantError('')
     try {
       await api('/ent-trial/admin/accesses', {
         method: 'POST',
@@ -169,7 +182,8 @@ export default function EntTrialListPage() {
           variant_id: accessVarId ? Number(accessVarId) : null,
           combination: accessCombo,
           target_type: accessTarget,
-          group_id: accessTarget === 'group' && accessGroupId ? Number(accessGroupId) : null,
+          group_ids: accessTarget === 'group' ? accessGroupIds : [],
+          opens_at: accessOpensAt ? new Date(accessOpensAt).toISOString() : null,
           student_ids: accessTarget === 'student' ? accessStudentIds : [],
           extra_time_minutes: accessTarget === 'student' && extraTime ? 40 : 0,
           camera_required: cameraRequired,
@@ -177,7 +191,10 @@ export default function EntTrialListPage() {
           max_attempts: attemptLimit,
         }
       })
-      alert('Рұқсат берілді!')
+      setNotice('Рұқсат берілді!')
+      setGrantOpen(false)
+      setAccessOpensAt('')
+      setAccessGroupIds([])
       setAccessExpiresAt('')
       setMaxAttempts(1)
       setAccessStudentIds([])
@@ -185,8 +202,8 @@ export default function EntTrialListPage() {
       mutateAdminAccesses()
       if (isStudent) mutateAccesses()
     } catch (err: any) {
-      alert(err.message)
-    }
+      setGrantError(err.message)
+    } finally { grantLock.current = false; setGrantBusy(false) }
   }
 
   async function handleRevokeAccess(id: number) {
@@ -204,6 +221,17 @@ export default function EntTrialListPage() {
     }
   }
 
+  async function variantAction(id: number, action: 'duplicate' | 'archive', archived = true) {
+    try {
+      await api(`/ent-trial/admin/variants/${id}/${action}${action === 'archive' ? '?archived=' + archived : ''}`, { method: action === 'duplicate' ? 'POST' : 'PATCH' })
+      await mutateVariants()
+      setDeleteError('')
+      setNotice(action === 'duplicate' ? 'Көшірме құрылды' : archived ? 'Нұсқа мұрағатталды' : 'Нұсқа қалпына келтірілді')
+    } catch (error) { setDeleteError((error as Error).message) }
+  }
+
+  function openGrant(id: number | '' = '') { setAccessVarId(id); setAccessTarget('current_students'); setAccessGroupIds([]); setAccessStudentIds([]); setAccessOpensAt(''); setAccessExpiresAt(''); setMaxAttempts(1); setCameraRequired(true); setExtraTime(false); setGrantError(''); setAdminTab('grant_access'); setGrantOpen(true) }
+
   // ADMIN VIEW
   if (isAdmin) {
     return (
@@ -218,6 +246,8 @@ export default function EntTrialListPage() {
             {([
               ['variants', 'Нұсқалар', <Layers key="v" size={17} />],
               ['grant_access', 'Рұқсаттар', <Users key="a" size={17} />],
+              ['monitor', 'Белсенді сынақтар', <ListChecks key="m" size={17} />],
+              ['results', 'Нәтижелер', <Award key="r" size={17} />],
             ] as const).map(([key, label, icon]) => <button key={key} type="button" onClick={() => setAdminTab(key)} aria-pressed={adminTab === key}>{icon}{label}</button>)}
           </div>
         </header>
@@ -315,7 +345,7 @@ export default function EntTrialListPage() {
                 </div>
               </Card>
 
-              <h2 className={styles.listTitle}>Нұсқалар ({filteredVariants.length})</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className={styles.listTitle}>Нұсқалар ({filteredVariants.length})</h2><Button variant="secondary" size="sm" onClick={() => setArchiveFilter(!archiveFilter)}>{archiveFilter ? 'Белсенді нұсқалар' : 'Мұрағат'}</Button></div>
               {variants.length === 0 ? (
                 <EmptyState icon={<Layers size={36} />} title="Нұсқалар жоқ" hint="Жаңа нұсқа құрыңыз." />
               ) : filteredVariants.length === 0 ? (
@@ -330,12 +360,13 @@ export default function EntTrialListPage() {
                   {filteredVariants.map((v) => (
                     <article key={v.id} className={styles.variantCard}>
                       <div className={styles.coverVisual}><VariantCover subject={v.exam_mode === 'single' ? v.single_subject : null} combinationSubjects={rulesData?.combinations[v.combination] ?? []} /></div>
-                      <div className={styles.status}><Badge className={v.ready ? styles.readyStatus : styles.incompleteStatus} tone={v.ready ? 'success' : 'warning'}>{v.ready ? 'Дайын' : 'Толықтыру қажет'}</Badge></div>
+                      <div className={styles.status}><Badge className={v.ready ? styles.readyStatus : styles.incompleteStatus} tone={v.ready ? 'success' : 'warning'}>{v.is_archived ? 'Мұрағат' : v.ready ? 'Дайын' : 'Толықтыру қажет'}</Badge></div>
                         <div className={styles.menu}>
                           <Button className={styles.menuButton} variant="ghost" size="sm" aria-label={`«${v.title}» нұсқасының әрекеттері`} aria-haspopup="menu" aria-expanded={menuVariantId === v.id} onClick={() => setMenuVariantId(menuVariantId === v.id ? null : v.id)}><MoreHorizontal size={18} /></Button>
                           <DropdownMenu open={menuVariantId === v.id} onClose={() => setMenuVariantId(null)} items={[
                             { label: 'Өңдеу', icon: <Edit size={14} />, onClick: () => { setEditingVariantId(v.id); setAdminTab('edit_variant') } },
-                            { label: 'Өшіру', icon: <Trash2 size={14} />, destructive: true, onClick: () => { setDeleteError(''); setPendingDelete({ id: v.id, title: v.title, kind: 'variant' }) } },
+                            { label: 'Көшірме жасау', icon: <Layers size={14} />, onClick: () => void variantAction(v.id, 'duplicate') },
+                            { label: v.is_archived ? 'Қалпына келтіру' : 'Мұрағаттау', icon: <FileText size={14} />, onClick: () => void variantAction(v.id, 'archive', !v.is_archived) },
                           ]} />
                         </div>
                       <div className={styles.cardBody}>
@@ -347,6 +378,7 @@ export default function EntTrialListPage() {
                         <Badge tone="primary">{v.exam_mode === 'single' ? rulesData?.subject_labels[v.single_subject] : COMBO_LABELS[v.combination] || v.combination}</Badge>
                         <span>Формат: {v.question_count} сұрақ · {v.max_score} балл · {Math.round(v.duration_seconds / 60)} мин</span>
                       </div>
+                      <div className="text-xs text-muted"><div className="flex justify-between gap-2"><span>Сұрақтар: {v.filled_count ?? 0}/{v.question_count}</span><span>Қатысушылар: {v.participant_count ?? 0}</span></div><progress className="w-full h-2 accent-primary" max={v.question_count || 1} value={Math.min(v.filled_count ?? 0, v.question_count || 1)} /></div>
                       <div className={styles.warning}>
                         {!v.ready && typeof v.issue_count === 'number' && <span><ClipboardList size={14} />{v.issue_count} ескерту</span>}
                       </div>
@@ -356,6 +388,7 @@ export default function EntTrialListPage() {
                       }}>
                         <Edit size={14} /> Сұрақтарды басқару
                       </Button>
+                      <Button size="sm" variant="secondary" disabled={!v.ready || v.is_archived} onClick={() => openGrant(v.id)}><Users size={14} /> Рұқсат беру</Button>
                       </div>
                     </article>
                   ))}
@@ -381,9 +414,8 @@ export default function EntTrialListPage() {
 
         {/* TAB 2: Grant Access */}
         {adminTab === 'grant_access' && (
-          <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
-            <Card className="p-6 space-y-4 h-fit">
-              <h2 className="text-lg font-bold border-b border-border pb-3">Рұқсат беру</h2>
+          <div className="space-y-4">
+            <Modal open={grantOpen} onClose={() => setGrantOpen(false)} title="Рұқсат беру" closeDisabled={grantBusy}>
               <form onSubmit={handleGrantAccess} className="space-y-4">
                 <div>
                   <label htmlFor="ent-field-6" className="block text-sm font-medium mb-1">Нұсқаны таңдаңыз</label>
@@ -395,7 +427,7 @@ export default function EntTrialListPage() {
                   }} className="w-full rounded-lg border border-border p-2.5 bg-surface text-foreground">
                     <option value="">Таңдаңыз...</option>
                     {variants.map((v) => (
-                      <option key={v.id} value={v.id} disabled={!v.ready}>
+                      <option key={v.id} value={v.id} disabled={!v.ready || v.is_archived}>
                         {v.title} — {v.exam_mode === 'single' ? rulesData?.subject_labels[v.single_subject] : COMBO_LABELS[v.combination] || v.combination} ({v.question_count} сұрақ · {v.ready ? 'Дайын' : 'Дайын емес'})
                       </option>
                     ))}
@@ -407,28 +439,24 @@ export default function EntTrialListPage() {
                   <select id="ent-field-7" value={accessTarget} onChange={(e) => {
                     const target = e.target.value as 'current_students' | 'global' | 'group' | 'student'
                     setAccessTarget(target)
-                    if (target !== 'group') setAccessGroupId('')
+                    if (target !== 'group') setAccessGroupIds([])
                     if (target !== 'student') { setAccessStudentIds([]); setStudentFilter('') }
                   }}
                     className="w-full rounded-lg border border-border p-2.5 bg-surface text-foreground">
                     <option value="current_students">Қазіргі барлық оқушылар</option>
                     <option value="global">Барлық оқушыларға, оның ішінде жаңаларына</option>
-                    <option value="group">Топқа</option>
-                    <option value="student">Таңдалған студенттерге</option>
+                    <option value="group">Топтарға</option>
+                    <option value="student">Таңдалған оқушыларға</option>
                   </select>
                 </div>
 
                 {(accessTarget === 'current_students' || accessTarget === 'global') && <p className="text-sm text-muted">{accessTarget === 'current_students' ? 'Қазір тіркелген, бұғатталмаған оқушыларға ғана беріледі. Кейін тіркелгендерге берілмейді.' : 'Жаңа тіркелетін оқушыларға да автоматты түрде рұқсат беріледі.'}</p>}
                 {accessTarget === 'group' && (
                   <div>
-                    <label htmlFor="ent-field-8" className="block text-sm font-medium mb-1">Топ</label>
-                  <select id="ent-field-8" value={accessGroupId} onChange={(e) => setAccessGroupId(e.target.value ? Number(e.target.value) : '')}
-                      className="w-full rounded-lg border border-border p-2.5 bg-surface text-foreground">
-                      <option value="">Топты таңдаңыз</option>
-                      {groups.map((g) => (
-                        <option key={g.id} value={g.id}>{g.title} ({g.code})</option>
-                      ))}
-                    </select>
+                    <p className="text-sm font-medium mb-2">Топтар</p>
+                    <div className="max-h-52 overflow-auto space-y-2 rounded-lg border border-border p-3">
+                      {groups.map(g => <label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={accessGroupIds.includes(g.id)} onChange={() => setAccessGroupIds(ids => ids.includes(g.id) ? ids.filter(id => id !== g.id) : [...ids, g.id])} />{g.title} ({g.code})</label>)}
+                    </div>
                   </div>
                 )}
 
@@ -473,6 +501,8 @@ export default function EntTrialListPage() {
                   </div>
                 )}
 
+                <p className="text-sm font-medium text-primary">Қамтылатын оқушылар: {studentOptionsLoading ? "…" : accessTarget === "student" ? accessStudentIds.length : recipientCount}{accessTarget === "global" ? " + жаңа оқушылар" : ""}</p>
+                <Field label="Ашылу күні және уақыты"><input type="datetime-local" value={accessOpensAt} onChange={e => setAccessOpensAt(e.target.value)} className="w-full rounded-lg border border-border p-2.5 bg-surface text-foreground" /></Field>
                 <div>
                   <label htmlFor="ent-field-10" className="block text-sm font-medium mb-1">Мерзімі · күні және уақыты</label>
                   <input id="ent-field-10"
@@ -495,38 +525,39 @@ export default function EntTrialListPage() {
 
                 {accessTarget === 'student' && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={extraTime} onChange={e => setExtraTime(e.target.checked)} className="mt-1" /><span>Қосымша 40 минут (ерекше білім беру қажеттілігіне байланысты құқығы расталған оқушы үшін)</span></label>}
                 <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={cameraRequired} onChange={e => setCameraRequired(e.target.checked)} className="mt-1" /><span>Камераның болуы міндетті</span></label>
-                <Button type="submit" variant="primary" className="w-full py-2.5" disabled={!accessVarId || !variants.find(v => v.id === accessVarId)?.ready}>
+                {grantError && <ErrorState message={grantError} />}
+                <Button type="submit" variant="primary" className="w-full py-2.5" disabled={grantBusy || !accessVarId || !variants.find(v => v.id === accessVarId && !v.is_archived)?.ready}>
                   <CheckCircle size={16} /> Рұқсат беру
                 </Button>
               </form>
-            </Card>
+            </Modal>
 
             <div className="space-y-4">
-              <h2 className="text-lg font-bold">Берілген рұқсаттар ({adminAccesses.length})</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Берілген рұқсаттар ({adminAccesses.length})</h2><Button onClick={() => openGrant()}><Plus size={16} /> Рұқсат беру</Button></div>
               {adminAccesses.length === 0 ? (
                 <EmptyState icon={<Users size={36} />} title="Рұқсаттар жоқ" />
               ) : (
                 adminAccesses.map((a) => (
                   <Card key={a.id} className="overflow-hidden p-0 transition-colors hover:border-primary/30">
-                    <div className="flex items-stretch">
+                    <div className="flex flex-wrap sm:flex-nowrap items-stretch">
                       <button
                         type="button"
                         className="min-w-0 flex-1 p-4 text-left transition-colors hover:bg-primary-soft/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
                         onClick={() => router.push(`/ent-trial/accesses/${a.id}/results`)}
                         aria-label={`${a.variant_title || 'ҰБТ нұсқасы'} нәтижелерін ашу`}
                       >
-                        <p className="font-bold">{a.variant_title || 'ҰБТ нұсқасы'}</p>
+                        <p className="font-bold break-words">{a.variant_title || 'ҰБТ нұсқасы'}</p><Badge tone={a.expires_at && Date.parse(a.expires_at) <= Date.now() || a.is_archived ? "warning" : a.opens_at && Date.parse(a.opens_at) > Date.now() ? "neutral" : "success"}>{a.is_archived ? "Мұрағат" : a.expires_at && Date.parse(a.expires_at) <= Date.now() ? "Мерзімі аяқталды" : a.opens_at && Date.parse(a.opens_at) > Date.now() ? "Жоспарланған" : "Белсенді"}</Badge>
                         <p className="text-xs text-muted">
                           {a.target_type === 'all' ? (a.audience_mode === 'global' ? 'Барлық оқушыларға, оның ішінде жаңаларына' : 'Бұрынғы жалпы рұқсат — ағымдағы және жаңа оқушыларға. Әкімші жіктеуі қажет.') : a.target_type === 'group' ? `Топ: ${a.group_title || a.group_code}` : `Студент: ${a.student_name}`}
                         </p>
                         <p className="text-xs text-muted">{a.exam_mode === 'single' ? `Пән: ${rulesData?.subject_labels[a.single_subject] || a.single_subject}` : `Комбинация: ${COMBO_LABELS[a.combination] || a.combination}`}</p>
                         <p className="text-xs text-muted">
-                          {a.expires_at ? `Мерзімі: ${formatDate(a.expires_at)}` : 'Мерзімі жоқ'}
+                          {a.opens_at && `Ашылуы: ${formatDate(a.opens_at)} · `}{a.expires_at ? `Мерзімі: ${formatDate(a.expires_at)}` : 'Мерзімі жоқ'}
                           {' · '}{a.max_attempts ?? 1} әрекетке дейін
                         </p>
                         <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary">Нәтижелерді ашу <ArrowRight size={14} /></span>
                       </button>
-                      <div className="flex shrink-0 items-center gap-2 border-l border-border px-3">
+                      <div className="flex shrink-0 items-center gap-2 border-t sm:border-t-0 sm:border-l border-border p-3">
                         <Button variant="secondary" size="sm" onClick={() => router.push(`/ent-trial/accesses/${a.id}/results`)}>Нәтижелер</Button>
                         <Button variant="danger-ghost" size="sm" aria-label="Рұқсатты қайтарып алу" onClick={() => { setDeleteError(''); setPendingDelete({ id: a.id, title: a.variant_title || 'Сынақ ҰБТ', kind: 'access' }) }}><Trash2 size={14} /></Button>
                       </div>
@@ -537,6 +568,8 @@ export default function EntTrialListPage() {
             </div>
           </div>
         )}
+        {adminTab === "monitor" && <ExamMonitor />}
+        {adminTab === "results" && <ExamResults variants={variants} />}
       </div>
     )
   }

@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field
 from core.access import ensure_course_owner
 from core.db import get_pool
 from core.exam_lifecycle import lifecycle, timing
-from core.ent_review import answer_review
+from core.ent_review import answer_review, verified_points, saved_subject_scores
+from fastapi.responses import Response
+from io import BytesIO
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.sax.saxutils import escape
 from core.deps import get_current_user, require_admin, require_student, require_teacher
 from core.ent_rules import (COMBINATIONS, DURATION_SECONDS, RULES_VERSION, SUBJECT_LABELS,
                             blueprint, blueprint_metrics, question_issues, score_question,
@@ -78,6 +82,8 @@ class AccessIn(BaseModel):
     variant_id: int
     target_type: Literal["current_students", "global", "group", "student"]
     group_id: int | None = None
+    group_ids: list[int] = Field(default_factory=list, max_length=1000)
+    opens_at: dt.datetime | None = None
     student_id: int | None = None
     student_ids: list[int] = Field(default_factory=list)
     expires_at: dt.datetime | None = None
@@ -294,9 +300,14 @@ async def list_variants(user: dict = Depends(require_admin)):
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM ent_variants ORDER BY created_at DESC")
         contents = await content_many(conn, rows)
+        participants = {r["variant_id"]: r["count"] for r in await conn.fetch(
+            "SELECT variant_id,count(DISTINCT student_id) count FROM ent_trial_attempts GROUP BY variant_id"
+        )}
         for row in rows:
-            _, _, validation = contents[row["id"]]
-            items.append({**dict(row), **{k: value for k, value in validation.items() if k != "issues"}, "issue_count": len(validation["issues"])})
+            qs, _, validation = contents[row["id"]]
+            slots = {(subject, slot["position"]) for subject, rule in rules_for_variant(row).items() for slot in rule["slots"]}
+            filled = len(slots & {(q["subject"], q["position"]) for q in qs})
+            items.append({**dict(row), "filled_count": filled, "participant_count": participants.get(row["id"], 0), **{k: value for k, value in validation.items() if k != "issues"}, "issue_count": len(validation["issues"])})
     return {"items": items}
 
 
@@ -324,6 +335,104 @@ async def update_ent_variant(variant_id: int, data: VariantIn, user: dict = Depe
             raise HTTPException(422, "Вариант атауы қажет")
         await conn.execute("UPDATE ent_variants SET title=$2,description=$3 WHERE id=$1", variant_id, data.title.strip(), data.description)
     return {"ok": True}
+
+
+@router.post("/admin/variants/{variant_id}/duplicate")
+async def duplicate_ent_variant(variant_id: int, user: dict = Depends(require_admin)):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await variant_or_404(conn,variant_id,True)
+        new_id = await conn.fetchval("""INSERT INTO ent_variants(title,description,combination,exam_mode,single_subject,course_id,created_by_id)
+            SELECT left(title,190)||' (көшірме)',description,combination,exam_mode,single_subject,course_id,$2 FROM ent_variants WHERE id=$1 RETURNING id""",variant_id,user['id'])
+        await conn.execute("""INSERT INTO ent_contexts(variant_id,subject,start_position,content)
+            SELECT $2,subject,start_position,content FROM ent_contexts WHERE variant_id=$1""",variant_id,new_id)
+        for q in await conn.fetch("SELECT id FROM ent_questions WHERE variant_id=$1",variant_id):
+            qid=await conn.fetchval("""INSERT INTO ent_questions(variant_id,subject,prompt,question_type,context_text,image_url,explanation,max_points,position,difficulty,context_mode,context_override,image_file_id,image_placement,image_width,image_alt)
+            SELECT $2,subject,prompt,question_type,context_text,image_url,explanation,max_points,position,difficulty,context_mode,context_override,image_file_id,image_placement,image_width,image_alt FROM ent_questions WHERE id=$1 RETURNING id""",q['id'],new_id)
+            await conn.execute("INSERT INTO ent_options(question_id,text,is_correct,position) SELECT $2,text,is_correct,position FROM ent_options WHERE question_id=$1",q['id'],qid)
+            await conn.execute("INSERT INTO ent_matching_pairs(question_id,left_text,right_text,position,correct_option_position) SELECT $2,left_text,right_text,position,correct_option_position FROM ent_matching_pairs WHERE question_id=$1",q['id'],qid)
+    return {'id':new_id}
+
+
+@router.patch("/admin/variants/{variant_id}/archive")
+async def archive_ent_variant(variant_id: int, archived: bool = True, user: dict = Depends(require_admin)):
+    pool=await get_pool()
+    async with pool.acquire() as conn,conn.transaction():
+        await variant_or_404(conn,variant_id,True)
+        if archived and await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ent_trial_attempts WHERE variant_id=$1 AND status='in_progress' AND (deadline_at IS NULL OR deadline_at>now()))",variant_id):
+            raise HTTPException(409,"Аяқталмаған әрекеттер бар")
+        await conn.execute("UPDATE ent_variants SET is_archived=$2 WHERE id=$1",variant_id,archived)
+    return {'ok':True}
+
+
+@router.get("/admin/monitor")
+async def exam_monitor(user: dict = Depends(require_admin)):
+    pool=await get_pool()
+    rows=await pool.fetch("""SELECT t.id,t.access_id,u.full_name,COALESCE(t.snapshot->>'title',v.title) title,
+        t.deadline_at,t.proctor_last_seen_at,t.proctor_violations,t.proctor_status,
+        CASE WHEN jsonb_typeof(t.snapshot->'questions')='array' THEN jsonb_array_length(t.snapshot->'questions') END question_count,
+        (SELECT count(*) FROM jsonb_each(CASE WHEN jsonb_typeof(t.responses)='object' THEN t.responses ELSE '{}'::jsonb END) r
+          WHERE COALESCE(r.value->>'selected_option_id','')<>'' OR (jsonb_typeof(r.value->'selected_option_ids')='array' AND r.value->'selected_option_ids'<>'[]'::jsonb)
+          OR (jsonb_typeof(r.value->'matching_answer')='object' AND r.value->'matching_answer'<>'{}'::jsonb)) answered,
+        CASE WHEN t.deadline_at IS NULL THEN 'pending' WHEN t.proctor_last_seen_at IS NULL OR t.proctor_last_seen_at<now()-interval '45 seconds' THEN 'offline' ELSE 'active' END connection
+        FROM ent_trial_attempts t JOIN users u ON u.id=t.student_id LEFT JOIN ent_variants v ON v.id=t.variant_id
+        WHERE t.status='in_progress' AND (t.deadline_at IS NULL OR t.deadline_at>now()) ORDER BY t.deadline_at NULLS LAST,t.id""")
+    return {'items':[dict(r) for r in rows],'server_now':now()}
+
+
+@router.get("/admin/results-summary")
+async def exam_results_summary(variant_id: int | None = None, user: dict = Depends(require_admin)):
+    pool=await get_pool()
+    rows=await pool.fetch("""SELECT t.*,u.full_name,COALESCE(t.snapshot->>'title',v.title) title,t.snapshot->>'max_score' maximum
+        FROM ent_trial_attempts t JOIN users u ON u.id=t.student_id LEFT JOIN ent_variants v ON v.id=t.variant_id
+        WHERE t.status='submitted' AND ($1::bigint IS NULL OR t.variant_id=$1) ORDER BY t.submitted_at DESC,t.id DESC""",variant_id)
+    # Only verified historical ledgers contribute to question difficulty.
+    subjects={}; questions={}; items=[]
+    for row in rows:
+        snapshot=decoded(row['snapshot']) or {}
+        if not isinstance(snapshot, dict):
+            snapshot = {}
+        scores=saved_subject_scores(dict(row))
+        for subject,score in scores.items():
+            if subject in SUBJECT_LABELS and score is not None:
+                subjects.setdefault(subject,[]).append(float(score))
+        points, _ = verified_points(dict(row), snapshot, decoded(row['responses']))
+        if points:
+            for q in snapshot.get('questions',[]):
+                award=points.get(str(q.get('question_id')))
+                if not award or award['maximum'] <= 0:
+                    continue
+                key=(row['variant_id'],q.get('subject'),q.get('position'),q.get('prompt'))
+                questions.setdefault(key,[]).append(100*award['awarded']/award['maximum'])
+        items.append({k:row[k] for k in ('id','student_id','variant_id','full_name','title','total_score','submitted_at','maximum')})
+    difficulty=sorted([{'variant_id':k[0],'subject':k[1],'position':k[2],'prompt':k[3],'average_pct':round(sum(v)/len(v),2),'count':len(v)} for k,v in questions.items()],key=lambda x:x['average_pct'])[:20]
+    return {'items':items,'subjects':[{'subject':k,'label':SUBJECT_LABELS[k],'average':round(sum(v)/len(v),2),'count':len(v)} for k,v in subjects.items()],'difficulty':difficulty}
+
+
+@router.get("/admin/results-export")
+async def exam_results_export(variant_id: int | None = None, user: dict = Depends(require_admin)):
+    summary = await exam_results_summary(variant_id, user)
+    rows = [["Оқушы", "Нұсқа", "Ұпай", "Максимум", "Аяқталған күні"]]
+    rows.extend([r["full_name"], r["title"], r["total_score"], r["maximum"], r["submitted_at"]] for r in summary["items"])
+    sheet_rows = []
+    for index, row in enumerate(rows, 1):
+        cells = []
+        for column, value in enumerate(row):
+            cell = chr(65 + column) + str(index)
+            text = escape(str(value if value is not None else ""))
+            cells.append(f'<c r="{cell}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>')
+        sheet_rows.append(f'<row r="{index}">{"".join(cells)}</row>')
+    output = BytesIO()
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+    doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        archive.writestr("_rels/.rels", f'<Relationships xmlns="{rel}"><Relationship Id="rId1" Type="{doc}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        archive.writestr("xl/workbook.xml", f'<workbook xmlns="{ns}" xmlns:r="{doc}"><sheets><sheet name="UNT" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        archive.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{rel}"><Relationship Id="rId1" Type="{doc}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        archive.writestr("xl/worksheets/sheet1.xml", f'<worksheet xmlns="{ns}"><sheetData>{"".join(sheet_rows)}</sheetData></worksheet>')
+    return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="unt-results.xlsx"'})
 
 
 @router.delete("/admin/variants/{variant_id}")
@@ -495,7 +604,7 @@ async def delete_ent_question(question_id: int, user: dict = Depends(require_tea
 @router.get("/admin/accesses")
 async def list_accesses(user: dict = Depends(require_admin)):
     pool = await get_pool()
-    return {"items": [dict(r) for r in await pool.fetch("""SELECT a.*,v.title variant_title,v.exam_mode,v.single_subject,u.full_name student_name,g.title group_title,g.code group_code
+    return {"items": [dict(r) for r in await pool.fetch("""SELECT a.*,v.title variant_title,v.exam_mode,v.single_subject,v.is_archived,u.full_name student_name,g.title group_title,g.code group_code
         FROM ent_trial_accesses a LEFT JOIN ent_variants v ON v.id=a.variant_id LEFT JOIN users u ON u.id=a.student_id
         LEFT JOIN groups g ON g.id=a.group_id WHERE a.revoked_at IS NULL ORDER BY a.created_at DESC""")]}
 
@@ -513,49 +622,64 @@ async def list_grouped_students(user: dict = Depends(require_admin)):
         grouped.setdefault(member["group_id"], []).append({
             "id": member["id"], "full_name": member["full_name"], "email": member["email"],
         })
-    return {"groups": [{**dict(group), "students": grouped.get(group["id"], [])} for group in groups]}
+    ungrouped = await pool.fetch("SELECT id,full_name,email FROM users u WHERE role='student' AND NOT is_blocked AND NOT EXISTS(SELECT 1 FROM group_students gs WHERE gs.student_id=u.id) ORDER BY full_name,id")
+    result = [{**dict(group), "students": grouped.get(group["id"], [])} for group in groups]
+    if ungrouped:
+        result.append({"id": 0,"code":"—","title":"Топсыз оқушылар","students":[dict(row) for row in ungrouped]})
+    return {"groups": result}
 
 
 @router.post("/admin/accesses")
 async def grant_ent_access(data: AccessIn, user: dict = Depends(require_admin)):
     if data.extra_time_minutes and data.target_type != "student":
         raise HTTPException(422, "Қосымша 40 минут тек жеке оқушыға тағайындалады")
-    if data.expires_at and (data.expires_at.tzinfo is None or data.expires_at <= now()):
-        raise HTTPException(422, "Аяқталу уақыты уақыт белдеуімен және болашақта болуы керек")
+    if data.opens_at and data.opens_at.tzinfo is None:
+        raise HTTPException(422, "Ашылу уақытының уақыт белдеуі қажет")
+    if data.expires_at and (data.expires_at.tzinfo is None or data.expires_at <= now() or (data.opens_at and data.expires_at <= data.opens_at)):
+        raise HTTPException(422, "Аяқталу уақыты ашылу уақытынан кейін болуы керек")
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
         v = await variant_or_404(conn, data.variant_id, True)
+        if v['is_archived']:
+            raise HTTPException(409, "Нұсқа мұрағатта")
         await ready_content(conn, v)
         student_ids = list(dict.fromkeys(data.student_ids or ([data.student_id] if data.student_id else [])))
-        if data.target_type == "group" and not await conn.fetchval("SELECT 1 FROM groups WHERE id=$1", data.group_id):
-            raise HTTPException(422, "Топ табылмады")
-        if data.target_type == "student":
-            if not student_ids:
-                raise HTTPException(422, "Кемінде бір оқушыны таңдаңыз")
-            if data.student_ids:
-                members = await conn.fetch("""SELECT DISTINCT u.id FROM group_students gs JOIN users u ON u.id=gs.student_id
-                    WHERE u.id=ANY($1::bigint[]) AND u.role='student' AND NOT u.is_blocked""", student_ids)
-            else:
-                members = await conn.fetch("""SELECT id FROM users
-                    WHERE id=ANY($1::bigint[]) AND role='student' AND NOT is_blocked""", student_ids)
-            if {row["id"] for row in members} != set(student_ids):
-                raise HTTPException(422, "Таңдалған оқушы топта жоқ немесе бұғатталған")
-        if data.target_type == "current_students":
-            student_ids = [r["id"] for r in await conn.fetch("SELECT id FROM users WHERE role='student' AND NOT is_blocked ORDER BY id")]
+        group_ids = list(dict.fromkeys(data.group_ids or ([data.group_id] if data.group_id else [])))
+        if data.target_type == 'group':
+            if not group_ids or await conn.fetchval("SELECT count(*) FROM groups WHERE id=ANY($1::bigint[])",group_ids)!=len(group_ids):
+                raise HTTPException(422, "Топ табылмады")
+        if data.target_type == 'student':
+            if not student_ids or await conn.fetchval("SELECT count(*) FROM users WHERE id=ANY($1::bigint[]) AND role='student' AND NOT is_blocked",student_ids)!=len(student_ids):
+                raise HTTPException(422, "Оқушы табылмады немесе бұғатталған")
+        if data.target_type == 'current_students':
+            student_ids = [r['id'] for r in await conn.fetch("SELECT id FROM users WHERE role='student' AND NOT is_blocked ORDER BY id")]
             if not student_ids:
                 raise HTTPException(422, "Қазіргі тіркелген оқушылар жоқ")
-        stored_target = "student" if data.target_type == "current_students" else "all" if data.target_type == "global" else data.target_type
-        audience_mode = data.target_type if data.target_type in {"current_students", "global"} else None
-        targets = student_ids if stored_target == "student" else [None]
+        stored_target = 'student' if data.target_type == 'current_students' else 'all' if data.target_type == 'global' else data.target_type
+        audience_mode = data.target_type if data.target_type in {'current_students','global'} else None
+        targets = student_ids if stored_target == 'student' else group_ids if stored_target == 'group' else [None]
         access_ids = []
-        for student_id in targets:
+        for target in targets:
+            group_id = target if stored_target=='group' else None
+            student_id = target if stored_target=='student' else None
+            overlap = await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ent_trial_accesses a
+                WHERE a.variant_id=$1 AND a.revoked_at IS NULL
+                AND (a.expires_at IS NULL OR a.expires_at>GREATEST(now(),COALESCE($5::timestamptz,now())))
+                AND ($6::timestamptz IS NULL OR a.opens_at IS NULL OR a.opens_at<$6)
+                AND ((a.target_type='all' AND $2='all') OR
+                    (a.target_type=$2 AND a.group_id IS NOT DISTINCT FROM $3 AND a.student_id IS NOT DISTINCT FROM $4)
+                    OR ($2='student' AND a.target_type='group' AND EXISTS(SELECT 1 FROM group_students gs WHERE gs.group_id=a.group_id AND gs.student_id=$4))
+                    OR ($2='group' AND a.target_type='student' AND EXISTS(SELECT 1 FROM group_students gs WHERE gs.group_id=$3 AND gs.student_id=a.student_id))
+                    OR ($2='group' AND a.target_type='group' AND EXISTS(SELECT 1 FROM group_students x JOIN group_students y USING(student_id) WHERE x.group_id=$3 AND y.group_id=a.group_id))))""",
+                data.variant_id,stored_target,group_id,student_id,data.opens_at,data.expires_at)
+            if overlap:
+                raise HTTPException(409, "Осы нұсқаға қабаттасатын рұқсат бар. Алдымен бұрынғы рұқсатты тексеріңіз.")
             access_ids.append(await conn.fetchval("""INSERT INTO ent_trial_accesses(
                 granted_by_id,variant_id,combination,target_type,group_id,student_id,expires_at,
-                extra_time_minutes,camera_required,max_attempts,audience_mode
-            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id""",
-                user["id"], data.variant_id, v["combination"], stored_target,
-                data.group_id if data.target_type == "group" else None,
-                student_id, data.expires_at, data.extra_time_minutes, data.camera_required, data.max_attempts, audience_mode))
+                extra_time_minutes,camera_required,max_attempts,audience_mode,opens_at)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id""",
+                user['id'],data.variant_id,v['combination'],stored_target,group_id,student_id,data.expires_at,
+                data.extra_time_minutes,data.camera_required,data.max_attempts,audience_mode,data.opens_at))
     return {"ok": True, "id": access_ids[0], "ids": access_ids, "count": len(access_ids)}
 
 
@@ -770,7 +894,7 @@ async def get_proctor_events(attempt_id: int, page: int = Query(1, ge=1), per_pa
 async def get_my_accesses(user: dict = Depends(require_student)):
     await finalize_expired(user["id"])
     pool = await get_pool()
-    rows = await pool.fetch("""SELECT a.*,v.title variant_title,v.description variant_description,v.exam_mode,v.single_subject,
+    rows = await pool.fetch("""SELECT a.*,v.title variant_title,v.description variant_description,v.exam_mode,v.single_subject,v.is_archived,
         t.id attempt_id,t.status attempt_status,t.total_score attempt_score,
         COALESCE(stats.attempt_count,0)::int attempt_count,
         COALESCE(stats.completed_attempt_count,0)::int completed_attempt_count,stats.best_score
@@ -819,12 +943,16 @@ async def start_ent_test(access_id: int, user: dict = Depends(require_student)):
         authorized = access["target_type"] == "all" or (access["target_type"] == "student" and access["student_id"] == user["id"])
         if access["target_type"] == "group":
             authorized = bool(await conn.fetchval("SELECT 1 FROM group_students WHERE group_id=$1 AND student_id=$2", access["group_id"], user["id"]))
+        if access.get("opens_at") and access["opens_at"] > now():
+            raise HTTPException(403, "Сынақ әлі ашылған жоқ")
         if not authorized or access["revoked_at"] or (access["expires_at"] and access["expires_at"] <= now()):
             raise HTTPException(403, "Бұл тестке рұқсат жоқ немесе оның мерзімі аяқталған")
         existing = await conn.fetchrow("""SELECT id,status FROM ent_trial_attempts
             WHERE access_id=$1 AND student_id=$2 ORDER BY id DESC LIMIT 1 FOR UPDATE""", access_id, user["id"])
         if existing and existing["status"] == "in_progress":
             return {"ok": True, "attempt_id": existing["id"]}
+        if access["variant_id"] and v["is_archived"]:
+            raise HTTPException(409, "Нұсқа мұрағатта")
         attempt_count = await conn.fetchval(
             "SELECT COUNT(*) FROM ent_trial_attempts WHERE access_id=$1 AND student_id=$2",
             access_id, user["id"],

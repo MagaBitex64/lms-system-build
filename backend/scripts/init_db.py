@@ -430,6 +430,8 @@ ENT_MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_ent_attempts_deadline ON ent_trial_attempts(deadline_at) WHERE status = 'in_progress'",
     "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS exam_mode TEXT NOT NULL DEFAULT 'full' CHECK (exam_mode IN ('full','single'))",
     "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS single_subject TEXT",
+    "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE ent_trial_accesses ADD COLUMN IF NOT EXISTS opens_at TIMESTAMPTZ",
     "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS course_id BIGINT REFERENCES courses(id) ON DELETE CASCADE",
     "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS created_by_id BIGINT REFERENCES users(id) ON DELETE SET NULL",
     "CREATE INDEX IF NOT EXISTS idx_ent_variants_course ON ent_variants(course_id,created_at DESC)",

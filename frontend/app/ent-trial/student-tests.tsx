@@ -48,7 +48,7 @@ export function StudentTestCard({ access, rules, onStart, index = 0, compact = f
       <div className={styles.testMeta}>
         <p><FileText size={15} /><span>{access.question_count ?? '—'} сұрақ · {maxScore ?? '—'} балл{compact && ` · ${duration ? Math.round(duration / 60) + (access.extra_time_minutes ?? 0) : '—'} мин`}</span></p>
         {!compact && <p><Clock3 size={15} /><span>{duration ? Math.round(duration / 60) + (access.extra_time_minutes ?? 0) : '—'} мин</span></p>}
-        <p><CalendarDays size={15} /><span>Күні белгіленбеген</span></p>
+        <p><CalendarDays size={15} /><span>{access.opens_at ? `Ашылуы: ${formatDate(access.opens_at)}` : 'Ашық'}</span></p>
         {access.expires_at && <p><CalendarDays size={15} /><span>Қолжетімділік мерзімі: {formatDate(access.expires_at)}</span></p>}
         {!compact && <p><ClipboardList size={15} /><span>{access.attempt_count ?? 0} / {access.max_attempts ?? 1} әрекет · {access.completed_attempt_count ?? 0} аяқталған</span></p>}
         {!compact && <p><ShieldCheck size={15} /><span>{access.camera_required ? 'Камера және толық экран міндетті' : 'Толық экран міндетті'}</span></p>}
