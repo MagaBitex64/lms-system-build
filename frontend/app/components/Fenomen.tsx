@@ -4,7 +4,7 @@ import * as React from "react"
 import "./fenomen-hero.css"
 const logoUrl = "/fenomen-hero/fenomen.jpg"
 import {motion, useReducedMotion} from "framer-motion"
-interface Props {style?:React.CSSProperties; logo?:{src:string}; description?:string; title?:string; second?:string; accent?:string; trial?:string; login?:string; mobile?:boolean}
+interface Props {style?:React.CSSProperties; logo?:{src:string}; description?:string; title?:string; second?:string; accent?:string; trial?:string; login?:string; mobile?:boolean; onThemeChange?:(dark:boolean)=>void}
 
 const statistics = [
   { value: 3000, suffix: "+", label: "Түлек" },
@@ -53,7 +53,7 @@ function HeroStatistics() {
   )
 }
 
-export default function Fenomen({style,logo={src:logoUrl},description="Бейнесабақтар, апталық сынақ тесттері және мұғалімнің қолдауы — бәрі бір платформада.",title="ҰБТ-ға онлайн",second="дайындық",accent="#FFD12A",trial="#contact",login="/login",mobile=false}:Props){
+export default function Fenomen({style,logo={src:logoUrl},description="Бейнесабақтар, апталық сынақ тесттері және мұғалімнің қолдауы — бәрі бір платформада.",title="ҰБТ-ға онлайн",second="дайындық",accent="#FFD12A",trial="#contact",login="/login",mobile=false,onThemeChange}:Props){
 const ref=React.useRef<HTMLDivElement>(null)
 const [compact,setCompact]=React.useState(false)
 const [phone,setPhone]=React.useState(mobile)
@@ -65,6 +65,7 @@ const obs=new ResizeObserver(([v])=>{setPhone(v.contentRect.width<960);setCompac
 const canvas=false
 const [night,setNight]=React.useState(false)
 const dark=night
+React.useEffect(()=>{onThemeChange?.(night)},[night,onThemeChange])
 const themeKey="fenomen.theme.v1"
 React.useEffect(()=>{
  if(canvas)return

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import styles from './landing.module.css'
 import Fenomen from './components/Fenomen'
-import { CourseArt } from './components/landing-course-art'
+import FenomenStory from './components/FenomenStory'
 import { ProcessArt } from './components/landing-process-art'
 import { PlatformDashboardPreview, PlatformFeatureArt } from './components/landing-platform-preview'
 
@@ -116,35 +116,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function CoursesSection() {
-  const gridRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return
-    const cards = gridRef.current?.querySelectorAll<HTMLElement>('[data-course-reveal]')
-    if (!cards) return
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return
-        entry.target.classList.add(styles.courseVisible)
-        observer.unobserve(entry.target)
-      })
-    }, { threshold: 0.12 })
-    cards.forEach((card) => { card.classList.add(styles.coursePending); observer.observe(card) })
-    return () => observer.disconnect()
-  }, [])
-
-  return <section id="courses" className={styles.coursesSection}>
-    <div className={styles.coursesInner}>
-      <div className={styles.coursesHeader}>
-        <div className={styles.coursesHeading}><span>БАҒЫТТАР</span><h2>ҰБТ <em>курстары</em></h2><p>Міндетті және бейіндік пәндерді түсінікті, жүйелі және нәтижеге бағытталған форматта оқыңыз.</p></div>
-        <div className={styles.coursesHighlights}><span><GraduationCap size={25} /><b>ҰБТ форматы<small>нақты бағдарлама</small></b></span><span><BarChart3 size={25} /><b>Тәжірибелі<small>мұғалімдер</small></b></span><span><BookOpen size={25} /><b>Жүйелі оқу<small>қадам-қадаммен</small></b></span></div>
-      </div>
-      <div ref={gridRef} className={styles.courseGrid}>{courses.map(({ icon: Icon, title, text, tone, art }, index) => <div className={styles.courseRevealSlot} data-course-reveal key={title} style={{ transitionDelay: `${index * 65}ms` }}><article className={`${styles.courseCard} ${styles[`courseTone${tone}`]}`}><span className={styles.courseIcon}><Icon size={26} /></span><div className={styles.courseArtwork}><CourseArt subject={art} /></div><div className={styles.courseCardCopy}><h3>{title}</h3><p>{text}</p></div><a href="#contact"><span>Курсты таңдау <ArrowRight size={17} /></span><span className={styles.courseArrowCircle}><ArrowRight size={21} /></span></a></article></div>)}</div>
-    </div>
-  </section>
 }
 
 function HowItWorksSection() {
@@ -440,7 +411,7 @@ function LeadFormSection() {
           <input id="lead-phone" name="phone" type="tel" required maxLength={40} placeholder="+7 (___) ___-__-__" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? 'lead-phone-error' : undefined} />
           {errors.phone && <small id="lead-phone-error">{errors.phone}</small>}
         </label>
-        <label htmlFor="lead-course">Қызықтырған курс
+        <label id="courses" htmlFor="lead-course">Қызықтырған курс
           <span className={styles.consultationSelect}>
             <select id="lead-course" name="course" defaultValue="" aria-invalid={!!errors.course} aria-describedby={errors.course ? 'lead-course-error' : undefined}>
               <option value="" disabled>Курсты таңдаңыз</option>
@@ -472,5 +443,6 @@ function LandingFooter() {
 }
 
 export default function HomePage() {
-  return <main className={styles.landing}><Fenomen /><CoursesSection /><HowItWorksSection /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
+  const [dark, setDark] = useState(false)
+  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><HowItWorksSection /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
 }

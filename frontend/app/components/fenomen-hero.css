@@ -44,7 +44,7 @@
 .fenomen-hero-stats {
   display: flex;
   align-items: flex-start;
-  margin: 25px 0 0;
+  margin: 43px 0 0;
   padding: 0;
   gap: 0;
   color: #00597b;
@@ -53,7 +53,7 @@
 .fenomen-hero-stats > div {
   display: flex;
   flex-direction: column-reverse;
-  padding: 0 clamp(12px, 1.55vw, 27px);
+  padding: 0 clamp(14.64px, 1.891vw, 32.94px);
   min-width: 0;
 }
 
@@ -90,8 +90,14 @@
     flex: none;
   }
   .fenomen-hero-pause svg { width: 14px; height: 14px; }
-  .fenomen-hero-stats { justify-content: center; margin-top: 18px; }
-  .fenomen-hero-stats > div { padding-inline: 12px; }
+  .fenomen-hero-stats { justify-content: center; margin-top: 30px; }
+  .fenomen-hero-stats > div { padding-inline: clamp(7px, 3.4vw, 14.64px); }
   .fenomen-hero-stats dd { font-size: clamp(21px, 5.5vw, 28px); }
   .fenomen-hero-stats dt { font-size: 11px; }
+}
+
+.fenomen-hero + .fenomen-story { scroll-margin-top: 0; }
+main #courses { scroll-margin-top: 24px; }
+@media (max-width: 350px) {
+  .fenomen-hero-stats > div { padding-inline: 8px; }
 }
