@@ -15,3 +15,83 @@
 .fenomen-hero button, .fenomen-hero a { touch-action: manipulation; }
 .fenomen-hero :focus-visible { outline: 3px solid #0081ad; outline-offset: 3px; }
 .fenomen-hero dialog { overflow-y: auto; }
+
+.fenomen-hero-inner {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: 1800px;
+  margin: auto;
+  padding: 16px 5% 24px;
+}
+
+.fenomen-hero-content {
+  padding: clamp(30px, 3.25vw, 58px) 0 clamp(35px, 4vw, 72px);
+}
+
+.fenomen-hero-device {
+  width: 51%;
+}
+
+.fenomen-hero-lesson-button {
+  border-radius: 12px;
+}
+
+.fenomen-hero-lesson-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.fenomen-hero-stats {
+  display: flex;
+  align-items: flex-start;
+  margin: 25px 0 0;
+  padding: 0;
+  gap: 0;
+  color: #00597b;
+}
+
+.fenomen-hero-stats > div {
+  display: flex;
+  flex-direction: column-reverse;
+  padding: 0 clamp(12px, 1.55vw, 27px);
+  min-width: 0;
+}
+
+.fenomen-hero-stats > div:first-child { padding-left: 0; }
+.fenomen-hero-stats > div:last-child { padding-right: 0; }
+.fenomen-hero-stats > div + div { border-left: 1px solid #00597b29; }
+.fenomen-hero-stats dd {
+  margin: 0;
+  font-size: clamp(24px, 2.2vw, 36px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.fenomen-hero-stats dt {
+  margin-top: 5px;
+  font-size: 13px;
+  color: #46667b;
+  line-height: 1.35;
+}
+.fenomen-hero[data-theme="dark"] .fenomen-hero-stats { color: #87d6f3; }
+.fenomen-hero[data-theme="dark"] .fenomen-hero-stats dt { color: #bfd9e6; }
+.fenomen-hero[data-theme="dark"] .fenomen-hero-stats > div + div { border-color: #87d6f344; }
+
+@media (max-width: 959px) {
+  .fenomen-hero-inner {
+    padding: max(8px, env(safe-area-inset-top)) 5% max(16px, env(safe-area-inset-bottom));
+    padding-left: max(5%, env(safe-area-inset-left));
+    padding-right: max(5%, env(safe-area-inset-right));
+  }
+  .fenomen-hero-content { padding: 8px 0 15px; }
+  .fenomen-hero-device {
+    width: min(82%, 385px, 50svh);
+    flex: none;
+  }
+  .fenomen-hero-pause svg { width: 14px; height: 14px; }
+  .fenomen-hero-stats { justify-content: center; margin-top: 18px; }
+  .fenomen-hero-stats > div { padding-inline: 12px; }
+  .fenomen-hero-stats dd { font-size: clamp(21px, 5.5vw, 28px); }
+  .fenomen-hero-stats dt { font-size: 11px; }
+}

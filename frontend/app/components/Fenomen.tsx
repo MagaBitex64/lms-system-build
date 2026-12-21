@@ -6,6 +6,53 @@ const logoUrl = "/fenomen-hero/fenomen.jpg"
 import {motion, useReducedMotion} from "framer-motion"
 interface Props {style?:React.CSSProperties; logo?:{src:string}; description?:string; title?:string; second?:string; accent?:string; trial?:string; login?:string; mobile?:boolean}
 
+const statistics = [
+  { value: 3000, suffix: "+", label: "Түлек" },
+  { value: 120, suffix: "+", label: "Орташа ҰБТ балы" },
+  { value: 10, suffix: " жыл", label: "Тәжірибе" },
+]
+
+function HeroStatistics() {
+  const [progress, setProgress] = React.useState(0)
+  React.useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)")
+    let frame = 0
+    const start = () => {
+      cancelAnimationFrame(frame)
+      if (preference.matches) {
+        setProgress(1)
+        return
+      }
+      const startTime = performance.now()
+      const tick = (now: number) => {
+        const elapsed = Math.min(1, (now - startTime) / 1200)
+        setProgress(1 - (1 - elapsed) ** 3)
+        if (elapsed < 1) frame = requestAnimationFrame(tick)
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    start()
+    preference.addEventListener("change", start)
+    return () => {
+      cancelAnimationFrame(frame)
+      preference.removeEventListener("change", start)
+    }
+  }, [])
+  return (
+    <dl className="fenomen-hero-stats">
+      {statistics.map(({ value, suffix, label }) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>
+            <span aria-hidden="true">{Math.round(value * progress)}{suffix}</span>
+            <span className="sr-only">{value}{suffix}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export default function Fenomen({style,logo={src:logoUrl},description="Бейнесабақтар, апталық сынақ тесттері және мұғалімнің қолдауы — бәрі бір платформада.",title="ҰБТ-ға онлайн",second="дайындық",accent="#FFD12A",trial="#contact",login="/login",mobile=false}:Props){
 const ref=React.useRef<HTMLDivElement>(null)
 const [compact,setCompact]=React.useState(false)
@@ -125,8 +172,8 @@ return <g key={k} transform={"translate(0 "+k*76+")"}>
 </g>})}</g></g>
 
 </g>})}</g>
-const device=<motion.div {...enter(.1)} style={{position:"relative",width:phone?"100%":"51%",maxWidth:phone?470:undefined,aspectRatio:"560 / 512",isolation:"isolate"}}>
-<div style={{...cover,inset:"-12%",width:"124%",height:"124%",background:dark?"radial-gradient(ellipse,#1483a255,transparent 66%)":"radial-gradient(ellipse,#99dcf8a8,transparent 69%)"}}/>
+const device=<motion.div {...enter(.1)} className="fenomen-hero-device" style={{position:"relative",aspectRatio:"560 / 512",isolation:"isolate"}}>
+<div style={{...cover,background:dark?"radial-gradient(ellipse,#1483a255,transparent 66%)":"radial-gradient(ellipse,#99dcf8a8,transparent 69%)"}}/>
 <svg viewBox="0 0 560 512" width="100%" height="100%" style={{position:"relative",overflow:"visible"}} role="img" aria-label="Fenomen сабақтарының үлгісі">
 <defs>
 
@@ -170,14 +217,14 @@ return <g key={k} transform={"translate(0 "+(k*126+153)+")"}>
 </g></g>
 {orbitLayer(true)}
 </svg>
-<button type="button" onClick={()=>{setIndex(0);dialog.current?.showModal()}} aria-label="Үлгі сабақты ашу" style={{position:"absolute",left:"31%",top:"72%",width:"29%",height:"11%",background:"transparent",cursor:"pointer",border:0}}/>
-{<button type="button" onClick={()=>setManual(!paused)} aria-label={paused?"Анимацияны жалғастыру":"Анимацияны тоқтату"} style={{...base,position:"absolute",bottom:0,right:0,width:44,height:44,borderRadius:"50%",border:line,padding:0,background:dark?"#103047":"#ffffffd9"}}>{paused?<svg width="18" height="18" viewBox="0 0 18 18"><path fill="currentColor" d="M4 2L16 9 4 16Z"/></svg>:<svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" strokeWidth="3" d="M6 2V16M12 2V16"/></svg>}</button>}
+<button type="button" onClick={()=>{setIndex(0);dialog.current?.showModal()}} aria-label="Үлгі сабақты ашу" className="fenomen-hero-lesson-button" style={{position:"absolute",left:"31%",top:"72%",width:"29%",height:"11%",background:"transparent",cursor:"pointer",border:0}}/>
+{<button type="button" onClick={()=>setManual(!paused)} aria-label={paused?"Анимацияны жалғастыру":"Анимацияны тоқтату"} className="fenomen-hero-pause" style={{...base,position:"absolute",bottom:0,right:0,width:phone?34:44,height:phone?34:44,borderRadius:"50%",border:line,padding:0,background:dark?"#103047":"#ffffffd9"}}>{paused?<svg width="18" height="18" viewBox="0 0 18 18"><path fill="currentColor" d="M4 2L16 9 4 16Z"/></svg>:<svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" strokeWidth="3" d="M6 2V16M12 2V16"/></svg>}</button>}
 </motion.div>
 const gallery=device
 
-return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} ref={ref} onKeyDown={e=>{if(e.key==="Escape"){show(false)}}} style={{...style,fontFamily:"Fenomen Inter,Arial,sans-serif",color:ink,transition:ease,background:dark?(phone?"radial-gradient(ellipse at 50% 24%, #00597b88, transparent 48%), #040E17":"radial-gradient(ellipse at 80% 52%,#00597b88,transparent 55%), #040E17"):"linear-gradient(155deg,#FFFFFF 10%,#F7FBFD 58%,#E2F2F9 100%)",overflow:"hidden",position:"relative"}}>
-<div style={{boxSizing:"border-box",padding:phone?"12px 5% 25px":"20px 5% 30px",display:"flex",flexDirection:"column",maxWidth:1800,margin:"auto"}}>
-<header style={{...row,borderBottom:dark?"1px solid #ffffff21":"1px solid #D9E8EE",paddingBottom:phone?8:17}}>
+return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} ref={ref} onKeyDown={e=>{if(e.key==="Escape"){show(false)}}} style={{...style,fontFamily:"Fenomen Inter,Arial,sans-serif",color:ink,transition:ease,background:dark?(phone?"radial-gradient(ellipse at 50% 24%, #00597b88, transparent 48%), #040E17":"radial-gradient(ellipse at 80% 52%,#00597b88,transparent 55%), #040E17"):"linear-gradient(155deg,#FFFFFF 10%,#F7FBFD 58%,#E2F2F9 100%)",position:"relative"}}>
+<div className="fenomen-hero-inner">
+<header style={{...row,borderBottom:dark?"1px solid #ffffff21":"1px solid #D9E8EE",paddingBottom:phone?6:14}}>
 <a href="/" style={{...base,padding:0,gap:compact?6:phone?9:13,justifyContent:"flex-start",textAlign:"left",whiteSpace:"nowrap"}}>
 <img src={logo?.src} alt="" width={phone?42:56} height={phone?42:56} style={{background:"#00597B",borderRadius:phone?10:13}}/>
 <span style={{display:"grid",gap:phone?4:5,fontFamily:"Fenomen Inter,Arial,sans-serif"}}>
@@ -191,15 +238,17 @@ return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} r
 {dark?<><circle cx="12" cy="12" r="4.4"/>{Array.from({length:8},(_,i)=><path key={i} d="M12 1V3.4" transform={"rotate("+45*i+" 12 12)"}/>)}</>:<path d="M21 13A9 9 0 1 1 11 3a7.6 7.6 0 0 0 10 10Z"/>}
 </motion.svg></button>{!compact&&<a href={login} style={{...base,border:line,borderRadius:7,padding:phone?"0 12px":"0 25px",height:42}}>Кіру</a>}
 {phone&&<button aria-label="Мәзір" aria-expanded={menu} onClick={()=>show(!menu)} style={{...base,width:36,height:44,fontSize:23}}>{menu?"×":"☰"}</button>}</div></header>
-{phone&&menu&&<nav style={{position:"absolute",zIndex:3,top:73,left:16,right:16,padding:16,display:"grid",borderRadius:15,background:dark?"#002D40":"#fff",boxShadow:"0 14px 44px #002D4026"}}>{links}{compact&&<a style={base} href={login}>Кіру</a>}</nav>}
-<section aria-label="ҰБТ-ға онлайн дайындық" style={{...row,flexDirection:phone?"column":"row",gap:phone?22:0,justifyContent:phone?"center":"space-between",padding:phone?"26px 0 36px":"clamp(38px,4vw,72px) 0 clamp(44px,5vw,90px)"}} onClick={()=>show(false)}>
+{phone&&menu&&<nav style={{position:"absolute",zIndex:3,top:64,left:16,right:16,padding:16,display:"grid",borderRadius:15,background:dark?"#002D40":"#fff",boxShadow:"0 14px 44px #002D4026"}}>{links}{compact&&<a style={base} href={login}>Кіру</a>}</nav>}
+<section className="fenomen-hero-content" aria-label="ҰБТ-ға онлайн дайындық" style={{...row,flexDirection:phone?"column":"row",gap:phone?10:0,justifyContent:phone?"center":"space-between"}} onClick={()=>show(false)}>
 {phone&&gallery}
 <div style={{width:phone?"100%":"48%",textAlign:phone?"center":"left"}}>
-<motion.h1 {...enter(.12)} style={{fontSize:phone?"min(11.6vw,68px)":"min(5.88vw,103px)",lineHeight:1.08,letterSpacing:"-.052em",fontWeight:715,color:ink,transition:ease,margin:0}}>{title}<br/><span style={{color:dark?"#87D6F3":blue,transition:ease}}>{second}</span></motion.h1>
-<motion.p {...enter(.22)} style={{fontSize:phone?16:"clamp(17px,1.44vw,23px)",lineHeight:1.54,color:dark?"#CFDCE4":"#3C5869",transition:ease,margin:phone?"14px auto 20px":"26px 0 34px",maxWidth:phone?475:"89%"}}>{description}</motion.p>
-<motion.div {...enter(.3)} style={{display:"flex",justifyContent:phone?"center":"flex-start",alignItems:"center",gap:phone?10:14,flexWrap:"wrap"}}>
-{[[trial,"7 күн тегін оқу"],["#courses","Курстарды көру"]].map(([url,label],i)=><motion.a key={label} href={url} onClick={i?jump:undefined} whileTap={still?undefined:{scale:.965}} whileHover={still?undefined:{y:-3,boxShadow:i?"0 8px 18px #00446616":"0 9px 23px #d9a60040"}} style={{...cta,boxSizing:"border-box",fontSize:phone?15:16,padding:phone?"0 10px":"0 24px",width:phone?"100%":"auto",maxWidth:phone?420:undefined,border:i?line:"none",background:i?"transparent":accent,color:i?blue:"#062F43",height:phone?51:56}}>{label}</motion.a>)}
-</motion.div></div>
+<motion.h1 {...enter(.12)} style={{fontSize:phone?"min(10.45vw,61px)":"min(5.88vw,103px)",lineHeight:1.08,letterSpacing:"-.052em",fontWeight:715,color:ink,transition:ease,margin:0}}>{title}<br/><span style={{color:dark?"#87D6F3":blue,transition:ease}}>{second}</span></motion.h1>
+<motion.p {...enter(.22)} style={{fontSize:phone?15:"clamp(17px,1.44vw,23px)",lineHeight:phone?1.45:1.54,color:dark?"#CFDCE4":"#3C5869",transition:ease,margin:phone?"10px auto 14px":"22px 0 28px",maxWidth:phone?475:"89%"}}>{description}</motion.p>
+<motion.div {...enter(.3)} style={{display:"flex",justifyContent:phone?"center":"flex-start",alignItems:"center",gap:phone?8:14,flexWrap:"wrap"}}>
+{[[trial,"7 күн тегін оқу"],["#courses","Курстарды көру"]].map(([url,label],i)=><motion.a key={label} href={url} onClick={i?jump:undefined} whileTap={still?undefined:{scale:.965}} whileHover={still?undefined:{y:-3,boxShadow:i?"0 8px 18px #00446616":"0 9px 23px #d9a60040"}} style={{...cta,boxSizing:"border-box",fontSize:phone?15:16,padding:phone?"0 10px":"0 24px",width:phone?"100%":"auto",maxWidth:phone?420:undefined,border:i?line:"none",background:i?"transparent":accent,color:i?blue:"#062F43",height:phone?47:56}}>{label}</motion.a>)}
+</motion.div>
+<HeroStatistics />
+</div>
 {!phone&&gallery}
 </section>
 <div aria-hidden="true" style={{borderTop:dark?"1px solid #ffffff30":"1px solid #bad4df"}}/>
@@ -214,4 +263,3 @@ return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} r
 <a href="/courses" style={{...cta,display:"flex",marginTop:26}}>Курстар каталогы</a>
 </div></dialog>
 </div></div>}
-
