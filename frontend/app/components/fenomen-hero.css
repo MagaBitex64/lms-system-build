@@ -1,0 +1,17 @@
+@font-face {
+  font-family: 'Fenomen Inter';
+  src: url('/fenomen-hero/Inter_400Regular.ttf') format('truetype');
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Fenomen Inter';
+  src: url('/fenomen-hero/Inter_700Bold.ttf') format('truetype');
+  font-weight: 650 900;
+  font-display: swap;
+}
+.fenomen-hero { line-height: normal; }
+.fenomen-hero h1, .fenomen-hero h2, .fenomen-hero h3, .fenomen-hero p { margin: 0; }
+.fenomen-hero button, .fenomen-hero a { touch-action: manipulation; }
+.fenomen-hero :focus-visible { outline: 3px solid #0081ad; outline-offset: 3px; }
+.fenomen-hero dialog { overflow-y: auto; }

@@ -12,6 +12,7 @@ import {
   Trophy, UsersRound, Calculator, Leaf, X,
 } from 'lucide-react'
 import styles from './landing.module.css'
+import Fenomen from './components/Fenomen'
 import { CourseArt } from './components/landing-course-art'
 import { ProcessArt } from './components/landing-process-art'
 import { PlatformDashboardPreview, PlatformFeatureArt } from './components/landing-platform-preview'
@@ -45,12 +46,6 @@ const landingImages = {
     '/landing/teachers/teacher-10.jpg',
   ],
 }
-
-const navItems = [
-  ['Басты бет', 'top'], ['Курстар', 'courses'],
-  ['Нәтижелер', 'results'], ['Мұғалімдер', 'teachers'],
-  ['Біз туралы', 'branch'],
-] as const
 
 const courses = [
   { icon: Calculator, title: 'Математика', text: 'Теория, есептер, ҰБТ форматы', tone: 'Math', art: 'math' },
@@ -122,88 +117,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
 }
-
-function LandingHeader() {
-  const headerRef = useRef<HTMLElement>(null)
-  const [open, setOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const [hidden, setHidden] = useState(false)
-  const [activeSection, setActiveSection] = useState('top')
-
-  useEffect(() => {
-    let lastY = Math.max(0, window.scrollY)
-    let distance = 0
-    let frame = 0
-    setScrolled(lastY > 12)
-    if (open || lastY <= 100) setHidden(false)
-
-    const update = () => {
-      frame = 0
-      const y = Math.max(0, window.scrollY)
-      const delta = y - lastY
-      lastY = y
-      setScrolled(y > 12)
-      const active = document.activeElement
-      const keyboardFocused = active && headerRef.current?.contains(active) && active.matches(':focus-visible')
-      if (y <= 100 || open || keyboardFocused) {
-        distance = 0
-        setHidden(false)
-        return
-      }
-      if (!delta) return
-      distance = Math.sign(delta) === Math.sign(distance) ? distance + delta : delta
-      if (Math.abs(distance) >= 8) {
-        setHidden(distance > 0)
-        distance = 0
-      }
-    }
-    const onScroll = () => {
-      if (!frame) frame = window.requestAnimationFrame(update)
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      window.removeEventListener('scroll', onScroll)
-      window.cancelAnimationFrame(frame)
-    }
-  }, [open])
-
-  function navigateTo(event: MouseEvent<HTMLAnchorElement>, id: string) {
-    setActiveSection(id)
-    setOpen(false)
-    const target = document.getElementById(id)
-    if (!target) return
-    event.preventDefault()
-    window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#${id}`)
-    const offset = (headerRef.current?.offsetHeight ?? 100) + 16
-    window.scrollTo({
-      top: id === 'top' ? 0 : target.getBoundingClientRect().top + window.scrollY - offset,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    })
-  }
-
-  return <header ref={headerRef} onFocusCapture={() => setHidden(false)} className={`${styles.header} ${scrolled ? styles.headerScrolled : ''} ${hidden && !open ? styles.headerHidden : ''}`}><div className={styles.headerInner}><a href="#top" aria-label="Басты бет" onClick={(event) => navigateTo(event, 'top')}><Brand /></a><nav id="landing-navigation" className={`${styles.nav} ${open ? styles.navOpen : ''}`}>{navItems.map(([label, id]) => <a key={id} aria-current={activeSection === id ? 'location' : undefined} href={`#${id}`} onClick={(event) => navigateTo(event, id)}>{label}</a>)}<div className={styles.headerActions}><Link className={styles.loginCta} href="/login" onClick={() => setOpen(false)}>Кіру</Link></div></nav><button className={styles.menu} type="button" onClick={() => setOpen(!open)} aria-label={open ? 'Мәзірді жабу' : 'Мәзірді ашу'} aria-expanded={open} aria-controls="landing-navigation">{open ? <X /> : <Menu />}</button></div></header>
-}
-
-function HeroSection() {
-  return <section id="top" className={styles.heroWrap}><div className={styles.hero}>
-    <div className={styles.heroPhoto}><Image src="/landing/hero/approved-students-composite-4k.jpg" alt="Fenomen мектебінің үш түлегі" fill priority quality={90} sizes="100vw" /></div>
-    <div className={styles.heroPhotoShade} aria-hidden="true" />
-    <div className={styles.heroCopy}>
-      <span className={styles.badge}><span className={styles.badgeDot} /> Бірінші апта тегін</span>
-      <h1>Түлектерге ҰБТ-ға<br />дайындалуға<br /><em>көмектесіп келеміз</em></h1>
-      <p>Курс, бейнесабақ, тапсырма, сынақ тесттері және нәтижені бақылау — бәрі бір платформада.</p>
-      <div className={styles.heroActions}><a className={styles.primaryButton} href="#contact">Алғашқы апта тегін <ArrowRight size={20} /></a><a className={styles.ghostButton} href="#courses">Курстарды көру</a></div>
-      <div className={styles.subjectTags} aria-label="ҰБТ пәндері"><span><Calculator size={16} />Математика</span><span><Atom size={16} />Физика</span><span><Leaf size={16} />Биология</span><span><FlaskConical size={16} />Химия</span><span><BookOpen size={16} />Қазақстан тарихы</span></div>
-      <div className={styles.heroSummary} aria-label="Fenomen нәтижелері">
-        <div className={styles.heroSummaryItem}><span className={styles.heroSummaryIcon}><UsersRound size={26} /></span><span><strong>1000+</strong><small>оқушы</small></span></div>
-        <div className={styles.heroSummaryItem}><span className={styles.heroSummaryIcon}><BarChart3 size={26} /></span><span><strong>130–140</strong><small>балл нәтижелері</small></span></div>
-        <div className={styles.heroSummaryItem}><span className={styles.heroSummaryIcon}><Trophy size={26} /></span><span><strong>90%</strong><small>грант иегерлері</small></span></div>
-      </div>
-    </div>
-    <div className={styles.heroFloating}><BarChart3 size={30} /><span><b>Апталық тест</b><small>Нәтижеңді бақыла</small></span><ArrowRight size={19} /></div>
-  </div></section>
-}
-
 
 function CoursesSection() {
   const gridRef = useRef<HTMLDivElement>(null)
@@ -559,5 +472,5 @@ function LandingFooter() {
 }
 
 export default function HomePage() {
-  return <main className={styles.landing}><LandingHeader /><HeroSection /><CoursesSection /><HowItWorksSection /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
+  return <main className={styles.landing}><Fenomen /><CoursesSection /><HowItWorksSection /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
 }
