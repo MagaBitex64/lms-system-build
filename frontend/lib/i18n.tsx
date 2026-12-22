@@ -28,6 +28,7 @@ const dictionaries = {
     profile: 'Профиль',
     users: 'Пайдаланушылар',
     adminPanel: 'Пайдаланушылар',
+    landingEditor: 'Лендинг',
     studentResults: 'Оқушы нәтижелері',
     leadRequests: 'Кеңес өтінімдері',
     auditLog: 'Әрекеттер журналы',

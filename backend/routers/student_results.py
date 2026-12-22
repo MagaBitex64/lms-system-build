@@ -16,7 +16,7 @@ from storage.local import storage
 router = APIRouter(tags=["student-results"])
 ADMIN = Depends(require_admin)
 MAX_PHOTO = 5 * 1024 * 1024
-COLUMNS = "id,full_name,score,subjects,initial_score,university,major,quote,photo_path,photo_file,published,position,created_at,updated_at"
+COLUMNS = "id,full_name,score,subjects,initial_score,university,major,quote,photo_path,photo_file,published,position,created_at,updated_at,crop_x,crop_y,zoom"
 
 
 class ResultInput(BaseModel):
@@ -39,7 +39,7 @@ class ResultInput(BaseModel):
 
 
 def serialize(row, admin=False):
-    result = {key: row[key] for key in ("id", "full_name", "score", "subjects", "initial_score", "university", "major", "quote")}
+    result = {key: row[key] for key in ("id", "full_name", "score", "subjects", "initial_score", "university", "major", "quote", "crop_x", "crop_y", "zoom")}
     result["photo"] = row["photo_path"] or (f"/public/student-results/{row['id']}/photo" if row["photo_file"] else None)
     if admin:
         result.update(published=row["published"], position=row["position"],

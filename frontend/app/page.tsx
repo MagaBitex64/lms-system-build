@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { api } from '@/lib/api'
@@ -16,6 +16,10 @@ import Fenomen from './components/Fenomen'
 import FenomenStory from './components/FenomenStory'
 import FenomenSteps from './components/FenomenSteps'
 import FenomenResults from './components/FenomenResults'
+import FenomenTeachers from './components/FenomenTeachers'
+import useSWR from 'swr'
+import { fetcher } from '@/lib/api'
+import type { LandingContent, SectionKey } from '@/lib/landing'
 
 const whatsappUrl = 'https://api.whatsapp.com/send?phone=7474794383'
 const mapUrl = 'https://2gis.kz/shymkent/geo/70000001026160761/69.614394,42.304299'
@@ -26,21 +30,6 @@ const branchMapTiles = Array.from({ length: 12 }, (_, index) => {
   return `https://${subdomains[(column + row) % subdomains.length]}.tile.openstreetmap.org/${17}/${90880 + column}/${48505 + row}.png`
 })
 
-const landingImages = {
-  teachers: [
-    '/landing/teachers/teacher-01.jpg',
-    '/landing/teachers/teacher-02.jpg',
-    '/landing/teachers/teacher-03.jpg',
-    '/landing/teachers/teacher-04.jpg',
-    '/landing/teachers/teacher-05.jpg',
-    '/landing/teachers/teacher-06.jpg',
-    '/landing/teachers/teacher-07.png',
-    '/landing/teachers/teacher-08.jpg',
-    '/landing/teachers/teacher-09.png',
-    '/landing/teachers/teacher-10.jpg',
-  ],
-}
-
 const courses = [
   { icon: Calculator, title: 'Математика', text: 'Теория, есептер, ҰБТ форматы', tone: 'Math', art: 'math' },
   { icon: Atom, title: 'Физика', text: 'Формулалар, заңдар және есептер', tone: 'Physics', art: 'physics' },
@@ -50,19 +39,6 @@ const courses = [
   { icon: BookOpen, title: 'Оқу сауаттылығы', text: 'Мәтінмен жұмыс, талдау және жауап стратегиялары', tone: 'Reading', art: 'reading' },
   { icon: BarChart3, title: 'Математикалық сауаттылық', text: 'Күнделікті өмірдегі есептер және логика', tone: 'Literacy', art: 'literacy' },
   { icon: Laptop, title: 'Информатика', text: 'Алгоритмдер, код, ақпараттық технологиялар', tone: 'Informatics', art: 'informatics' },
-]
-
-const teachers = [
-  { name: 'Есиркепов Ержан Жанысбайұлы', subject: 'Физика', title: 'Мектеп құрылтайшысы', experience: '20 жыл тәжірибе · Магистр · Педагог-зерттеуші', description: 'Физиканы терең әрі түсінікті жеткізеді. Есеп шығару дағдысын нақты қалыптастыруға мән береді.', image: landingImages.teachers[0] },
-  { name: 'Спатаев Нұркен Нұрділдәұлы', subject: 'Дүниежүзі тарихы', experience: '27 жыл тәжірибе · Педагог-шебер', description: 'Тарихи оқиғаларды жүйелі түсіндіріп, есте сақтаудың тиімді әдістерін қолданады.', image: landingImages.teachers[1] },
-  { name: 'Нарыбек Нұрәділ Нұрланұлы', subject: 'Математика', experience: '12 жыл тәжірибе · Магистр · Педагог-модератор', description: 'Күрделі тақырыпты қарапайым тілмен түсіндіріп, есеп шығару жылдамдығы мен логиканы дамытады.', image: landingImages.teachers[2] },
-  { name: 'Алайдар Бақберген Ерғазыұлы', subject: 'Математика', experience: '8 жыл тәжірибе · Магистр · Педагог-модератор', description: 'Тақырыпты кезең-кезеңімен түсіндіріп, әр оқушының әлсіз тұсымен жеке жұмыс істейді.', image: landingImages.teachers[3] },
-  { name: 'Абдулла Бейбіт Болатұлы', subject: 'Физика', experience: '5 жыл тәжірибе', description: 'Физиканы ҰБТ қалыбына сай түсіндіріп, есепті талдау мен формуланы дұрыс қолдануға көңіл бөледі.', image: landingImages.teachers[4] },
-  { name: 'Бәйсейіт Ілияс Сұлтанбекұлы', subject: 'Информатика', experience: 'Магистр · Педагог-сарапшы', description: 'Олимпиада және жобалық бағытта тәжірибесі бар. Алгоритм, логика және бағдарламау негіздерін түсіндіреді.', image: landingImages.teachers[5] },
-  { name: 'Келесбаев Жақсылық Елубаевич', subject: 'Математика', experience: '15 жыл тәжірибе · Педагог-зерттеуші', description: 'Олимпиадалық және ҰБТ есептерін жүйелі талдап, оқушының нақты нәтижеге жетуіне жағдай жасайды.', image: landingImages.teachers[6] },
-  { name: 'Ерімбетов Мұхит Елубекұлы', subject: 'Қазақстан тарихы', experience: '17 жыл тәжірибе · Педагог-зерттеуші', description: 'Тарихи кезеңдер, тұлғалар мен оқиғаларды логикалық байланыспен меңгеруге көмектеседі.', image: landingImages.teachers[7] },
-  { name: 'Рахимова Гүлжан Ануарбековна', subject: 'Химия', experience: '15 жыл тәжірибе · Магистр · Педагог-модератор', description: 'Теориялық білім мен есеп шығару дағдысын қатар дамытып, ҰБТ тақырыптарын ретімен түсіндіреді.', image: landingImages.teachers[8] },
-  { name: 'Ізден Айгерім Кенжебайқызы', subject: 'География', experience: '9 жыл тәжірибе · Магистр · Педагог-сарапшы', description: 'Карта, ұғым және нақты мысалдар арқылы тақырыпты тез қабылдап, ҰБТ сұрақтарына сенімді жауап беруге көмектеседі.', image: landingImages.teachers[9] },
 ]
 
 const faqs = [
@@ -88,78 +64,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function TeachersSection() {
-  const sectionRef = useRef<HTMLElement>(null)
-  const trackRef = useRef<HTMLDivElement>(null)
-  const [canPrev, setCanPrev] = useState(false)
-  const [canNext, setCanNext] = useState(true)
-
-  function updateControls() {
-    const track = trackRef.current
-    if (!track) return
-    setCanPrev(track.scrollLeft > 4)
-    setCanNext(track.scrollLeft + track.clientWidth < track.scrollWidth - 4)
-  }
-
-  function move(direction: -1 | 1) {
-    const track = trackRef.current
-    const card = track?.firstElementChild as HTMLElement | null
-    if (!track || !card) return
-    const gap = Number.parseFloat(getComputedStyle(track).columnGap || '16')
-    track.scrollBy({ left: direction * (card.offsetWidth + gap), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-  }
-
-  useEffect(() => {
-    const track = trackRef.current
-    if (!track) return
-    updateControls()
-    const onResize = () => updateControls()
-    window.addEventListener('resize', onResize)
-    const section = sectionRef.current
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && section) {
-        section.classList.add(styles.facultyRevealed)
-        observer.disconnect()
-      }
-    }, { threshold: 0.08 })
-    if (section && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      section.classList.add(styles.facultyPending)
-      observer.observe(section)
-    }
-    return () => { window.removeEventListener('resize', onResize); observer.disconnect() }
-  }, [])
-
-  return <section ref={sectionRef} id="teachers" className={styles.facultySection} aria-labelledby="faculty-title">
-    <div className={styles.facultyInner}>
-      <div className={styles.facultyHeader}>
-        <div className={styles.facultyHeading}>
-          <span className={styles.facultyEyebrow}>БІЛІКТІ ҰСТАЗДАР</span>
-          <h2 id="faculty-title">Мұғалімд<em>еріміз</em></h2>
-          <p>Тәжірибелі ұстаздарымыз күрделі тақырыптарды түсінікті жеткізіп, әр оқушының нәтижеге бағытталған дайындығына көмектеседі.</p>
-        </div>
-        <div className={styles.facultyControls}>
-          <button type="button" onClick={() => move(-1)} disabled={!canPrev} aria-label="Алдыңғы мұғалім"><ChevronLeft /></button>
-          <button type="button" onClick={() => move(1)} disabled={!canNext} aria-label="Келесі мұғалім"><ChevronRight /></button>
-        </div>
-      </div>
-      <div ref={trackRef} className={styles.facultyTrack} onScroll={updateControls} role="region" aria-label="Мұғалімдер тізімі" tabIndex={0}>
-        {teachers.map(teacher => {
-          const [experience, ...qualifications] = teacher.experience.split(' · ')
-          return <article className={styles.facultyCard} key={teacher.name}>
-            <div className={styles.facultyPhoto}><Picture src={teacher.image} alt={`${teacher.name} — ${teacher.subject} мұғалімі`} /><span>{teacher.subject}</span></div>
-            <div className={styles.facultyBody}>
-              <div className={styles.facultyIdentity}>{teacher.title && <strong className={styles.facultyFounder}>{teacher.title}</strong>}<h3>{teacher.name}</h3></div>
-              <div className={styles.facultyExperience}><Clock3 size={20} aria-hidden="true" /><p><strong>{experience}</strong>{qualifications.length > 0 && <span>{qualifications.join(' · ')}</span>}</p></div>
-              <p className={styles.facultyDescription}>{teacher.description}</p>
-              <a href="#contact">Толығырақ <ArrowRight size={20} aria-hidden="true" /></a>
-            </div>
-          </article>
-        })}
-      </div>
-    </div>
-  </section>
 }
 
 function BranchSection() {
@@ -301,11 +205,23 @@ function FAQSection() {
   return <section className={styles.section}><SectionHead eyebrow="Сұрақ пен жауап" title="Жиі қойылатын сұрақтар" /><div className={styles.faq}>{faqs.map(([question, answer], index) => <details key={question} open={index === 0}><summary>{question}<ChevronDown /></summary><p>{answer}</p></details>)}</div></section>
 }
 
-function LandingFooter() {
-  return <footer className={styles.footer}><div className={styles.footerMain}><div className={styles.footerBrand}><Brand /><p>ҰБТ-ға дайындықты жоспарлы, түсінікті және нәтижелі ететін оқу ортасы.</p><a className={`${styles.whatsappButton} ${styles.footerWhatsapp}`} href={whatsappUrl} target="_blank" rel="noreferrer"><WhatsAppIcon /> WhatsApp-қа жазу</a></div><div><h3>Fenomen.kaz</h3><a href="#courses">Курстар</a><a href="#teachers">Мұғалімдер</a><a href="#results">Нәтижелер</a></div><div><h3>Мекенжай</h3><a href={mapUrl} target="_blank" rel="noreferrer">Шымкент филиалы</a><span>Төле би, 32А</span></div><div><h3>Байланыс</h3><a href={whatsappUrl} target="_blank" rel="noreferrer">+7 747 794 38 83</a><a href="#contact">Instagram</a></div></div><div className={styles.footerBottom}>© 2026 Fenomen.kaz. Барлық құқықтар қорғалған.<a href="#top">Жоғарыға көтерілу ↑</a></div></footer>
+function LandingFooter({hiddenSections=[]}:{hiddenSections?:string[]}) {
+  return <footer className={styles.footer}><div className={styles.footerMain}><div className={styles.footerBrand}><Brand /><p>ҰБТ-ға дайындықты жоспарлы, түсінікті және нәтижелі ететін оқу ортасы.</p><a className={`${styles.whatsappButton} ${styles.footerWhatsapp}`} href={whatsappUrl} target="_blank" rel="noreferrer"><WhatsAppIcon /> WhatsApp-қа жазу</a></div><div><h3>Fenomen.kaz</h3><a href="#courses">Курстар</a>{!hiddenSections.includes('teachers')&&<a href="#teachers">Мұғалімдер</a>}{!hiddenSections.includes('results')&&<a href="#results">Нәтижелер</a>}</div><div><h3>Мекенжай</h3><a href={mapUrl} target="_blank" rel="noreferrer">Шымкент филиалы</a><span>Төле би, 32А</span></div><div><h3>Байланыс</h3><a href={whatsappUrl} target="_blank" rel="noreferrer">+7 747 794 38 83</a><a href="#contact">Instagram</a></div></div><div className={styles.footerBottom}>© 2026 Fenomen.kaz. Барлық құқықтар қорғалған.<a href="#top">Жоғарыға көтерілу ↑</a></div></footer>
 }
 
 export default function HomePage() {
-  const [dark, setDark] = useState(false)
-  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><FenomenSteps dark={dark} /><FenomenResults dark={dark} /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
+  const [dark,setDark]=useState(false)
+  const {data,error,mutate}=useSWR<LandingContent>('/public/landing',fetcher)
+  const sections=data?.sections??(['hero','story','steps','results','teachers'] as SectionKey[]).map(key=>({key,published:true}))
+  const hiddenSections=sections.filter(s=>!s.published).map(s=>s.key)
+  const render=(key:SectionKey)=>{
+    switch(key){
+      case 'hero':return <Fenomen hiddenSections={hiddenSections} onThemeChange={setDark} config={data?.hero} stats={data?.stats}/>;
+      case 'story':return <FenomenStory dark={dark}/>;
+      case 'steps':return <FenomenSteps dark={dark}/>;
+      case 'results':return <FenomenResults dark={dark}/>;
+      case 'teachers':return data?<FenomenTeachers dark={dark} rows={data.teachers}/>:<section id="teachers" className="p-8">{error?<button onClick={()=>mutate()}>Қайта жүктеу</button>:'Мұғалімдер жүктелуде…'}</section>;
+    }
+  }
+  return <main className={styles.landing}>{sections.some(s=>s.key==='hero'&&!s.published)&&<Fenomen hideHero hiddenSections={hiddenSections} onThemeChange={setDark}/>} {sections.map(({key,published})=>published?<Fragment key={key}>{render(key)}</Fragment>:null) }<BranchSection/><LeadFormSection/><FAQSection/><LandingFooter hiddenSections={hiddenSections}/></main>
 }

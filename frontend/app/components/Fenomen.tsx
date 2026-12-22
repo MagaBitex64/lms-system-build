@@ -2,9 +2,10 @@
 
 import * as React from "react"
 import "./fenomen-hero.css"
+import type { HeroConfig, Stat } from "@/lib/landing"
 const logoUrl = "/fenomen-hero/fenomen.jpg"
 import {motion, useReducedMotion} from "framer-motion"
-interface Props {style?:React.CSSProperties; logo?:{src:string}; description?:string; title?:string; second?:string; accent?:string; trial?:string; login?:string; mobile?:boolean; onThemeChange?:(dark:boolean)=>void}
+interface Props {style?:React.CSSProperties; logo?:{src:string}; description?:string; title?:string; second?:string; accent?:string; trial?:string; login?:string; mobile?:boolean; onThemeChange?:(dark:boolean)=>void;config?:HeroConfig;stats?:Stat[];hideHero?:boolean;darkOverride?:boolean;hiddenSections?:string[]}
 
 const statistics = [
   { value: 3000, suffix: "+", label: "Түлек" },
@@ -12,7 +13,7 @@ const statistics = [
   { value: 10, suffix: " жыл", label: "Тәжірибе" },
 ]
 
-function HeroStatistics() {
+function HeroStatistics({items=statistics}:{items?: { value:number; suffix:string; label:string }[]}) {
   const [progress, setProgress] = React.useState(0)
   React.useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -38,10 +39,11 @@ function HeroStatistics() {
       preference.removeEventListener("change", start)
     }
   }, [])
+  if(!items.length)return null
   return (
     <dl className="fenomen-hero-stats">
-      {statistics.map(({ value, suffix, label }) => (
-        <div key={label}>
+      {items.map(({ value, suffix, label },index) => (
+        <div key={index}>
           <dt>{label}</dt>
           <dd>
             <span aria-hidden="true">{Math.round(value * progress)}{suffix}</span>
@@ -53,7 +55,8 @@ function HeroStatistics() {
   )
 }
 
-export default function Fenomen({style,logo={src:logoUrl},description="Бейнесабақтар, апталық сынақ тесттері және мұғалімнің қолдауы — бәрі бір платформада.",title="ҰБТ-ға онлайн",second="дайындық",accent="#FFD12A",trial="#contact",login="/login",mobile=false,onThemeChange}:Props){
+export default function Fenomen({style,logo={src:logoUrl},description="Бейнесабақтар, апталық сынақ тесттері және мұғалімнің қолдауы — бәрі бір платформада.",title="ҰБТ-ға онлайн",second="дайындық",accent="#FFD12A",trial="#contact",login="/login",mobile=false,onThemeChange,config,stats,hideHero,darkOverride,hiddenSections=[]}:Props){
+title=config?.title??title;second=config?.second??second;description=config?.description??description
 const ref=React.useRef<HTMLDivElement>(null)
 const [compact,setCompact]=React.useState(false)
 const [phone,setPhone]=React.useState(mobile)
@@ -64,16 +67,17 @@ React.useEffect(()=>{const el=ref.current;if(!el)return
 const obs=new ResizeObserver(([v])=>{setPhone(v.contentRect.width<960);setCompact(v.contentRect.width<370)});obs.observe(el);return ()=>obs.disconnect()},[])
 const canvas=false
 const [night,setNight]=React.useState(false)
-const dark=night
-React.useEffect(()=>{onThemeChange?.(night)},[night,onThemeChange])
+const dark=darkOverride??night
+React.useEffect(()=>{if(darkOverride===undefined)onThemeChange?.(night)},[night,onThemeChange,darkOverride])
 const themeKey="fenomen.theme.v1"
 React.useEffect(()=>{
- if(canvas)return
+ if(canvas||darkOverride!==undefined)return
  try{setNight(window.localStorage.getItem(themeKey)==="dark")}catch{}
-},[canvas])
+},[canvas,darkOverride])
 function switchTheme(){
- const next=!night
+ const next=!dark
  setNight(next)
+ if(darkOverride!==undefined){onThemeChange?.(next);return}
  try{window.localStorage.setItem(themeKey,next?"dark":"light")}catch{}
 }
 const ink=dark?"#FFFFFF":"#062F43"
@@ -91,7 +95,7 @@ const lessons=[
 {subject:"Информатика",topic:"Екілік санау жүйесі",formula:"1011₂ = 11₁₀",intro:"Екілік жүйеде тек 0 мен 1 қолданылады. Оң жақтан бастап әр разрядтың мәні екі есе өседі.",example:"1011 санын ондық жүйеге ауыстырайық. Солдан оңға қарай разрядтардың мәндері 8, 4, 2 және 1. Тек 1 тұрған разрядтарды қосамыз.",answer:"8 + 0 + 2 + 1 = 11"}]
 const lesson=lessons[index]
 function jump(e:React.MouseEvent<HTMLAnchorElement>){e.preventDefault();show(false);document.getElementById("courses")?.scrollIntoView({behavior:reduced?"auto":"smooth"})}
-const links=[["Курстар","courses"],["Нәтижелер","results"],["Мұғалімдер","teachers"],["Біз туралы","branch"]].map(([name,id])=><a key={id} onClick={()=>show(false)} href={"#"+id} onClickCapture={id==="courses"?jump:undefined} style={{...base,fontWeight:550}}>{name}</a>)
+const links=[["Курстар","courses"],["Нәтижелер","results"],["Мұғалімдер","teachers"],["Біз туралы","branch"]].filter(([,id])=>!hiddenSections.includes(id)).map(([name,id])=><a key={id} onClick={()=>show(false)} href={"#"+id} onClickCapture={id==="courses"?jump:undefined} style={{...base,fontWeight:550}}>{name}</a>)
 const cover:React.CSSProperties={position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none"}
 
 const enter=(delay:number)=>({initial:still?false:{opacity:0,y:22},animate:{opacity:1,y:0},transition:{duration:.68,delay,ease:"easeOut" as const}})
@@ -153,7 +157,7 @@ React.useEffect(()=>{
  frame=requestAnimationFrame(animate)
  return ()=>cancelAnimationFrame(frame)
 },[paused,phone])
-const features=[["7 күн","тегін оқу"],["Онлайн","кез келген жерде"],["Апта сайын","сынақ тесті"],["Бейнесабақ","өз қарқыныңмен"],["Мұғалім","қолдауы"],["Сынақ тесті","біліміңді тексер"]]
+const features=config?.features??[["7 күн","тегін оқу"],["Онлайн","кез келген жерде"],["Апта сайын","сынақ тесті"],["Бейнесабақ","өз қарқыныңмен"],["Мұғалім","қолдауы"],["Сынақ тесті","біліміңді тексер"]]
 const orbitLayer=(front:boolean)=><g ref={front?badges:rear} data-orbit-layer={front?"front":"rear"} pointerEvents="none">
 {[0,1,2,3].map(i=>{
 const p=orbit(i,clock.current)
@@ -223,7 +227,7 @@ return <g key={k} transform={"translate(0 "+(k*126+153)+")"}>
 </motion.div>
 const gallery=device
 
-return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} ref={ref} onKeyDown={e=>{if(e.key==="Escape"){show(false)}}} style={{...style,fontFamily:"Fenomen Inter,Arial,sans-serif",color:ink,transition:ease,background:dark?(phone?"radial-gradient(ellipse at 50% 24%, #00597b88, transparent 48%), #040E17":"radial-gradient(ellipse at 80% 52%,#00597b88,transparent 55%), #040E17"):"linear-gradient(155deg,#FFFFFF 10%,#F7FBFD 58%,#E2F2F9 100%)",position:"relative"}}>
+return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} ref={ref} onKeyDown={e=>{if(e.key==="Escape"){show(false)}}} style={{...style,containerType:darkOverride!==undefined?"inline-size":undefined,fontFamily:"Fenomen Inter,Arial,sans-serif",color:ink,transition:ease,background:dark?(phone?"radial-gradient(ellipse at 50% 24%, #00597b88, transparent 48%), #040E17":"radial-gradient(ellipse at 80% 52%,#00597b88,transparent 55%), #040E17"):"linear-gradient(155deg,#FFFFFF 10%,#F7FBFD 58%,#E2F2F9 100%)",position:"relative"}}>
 <div className="fenomen-hero-inner">
 <header style={{...row,borderBottom:dark?"1px solid #ffffff21":"1px solid #D9E8EE",paddingBottom:phone?6:14}}>
 <a href="/" style={{...base,padding:0,gap:compact?6:phone?9:13,justifyContent:"flex-start",textAlign:"left",whiteSpace:"nowrap"}}>
@@ -240,18 +244,18 @@ return <div id="top" className="fenomen-hero" data-theme={dark?"dark":"light"} r
 </motion.svg></button>{!compact&&<a href={login} style={{...base,border:line,borderRadius:7,padding:phone?"0 12px":"0 25px",height:42}}>Кіру</a>}
 {phone&&<button aria-label="Мәзір" aria-expanded={menu} onClick={()=>show(!menu)} style={{...base,width:36,height:44,fontSize:23}}>{menu?"×":"☰"}</button>}</div></header>
 {phone&&menu&&<nav style={{position:"absolute",zIndex:3,top:64,left:16,right:16,padding:16,display:"grid",borderRadius:15,background:dark?"#002D40":"#fff",boxShadow:"0 14px 44px #002D4026"}}>{links}{compact&&<a style={base} href={login}>Кіру</a>}</nav>}
-<section className="fenomen-hero-content" aria-label="ҰБТ-ға онлайн дайындық" style={{...row,flexDirection:phone?"column":"row",gap:phone?10:0,justifyContent:phone?"center":"space-between"}} onClick={()=>show(false)}>
+{!hideHero&&<section className="fenomen-hero-content" aria-label="ҰБТ-ға онлайн дайындық" style={{...row,flexDirection:phone?"column":"row",gap:phone?10:0,justifyContent:phone?"center":"space-between"}} onClick={()=>show(false)}>
 {phone&&gallery}
 <div style={{width:phone?"100%":"48%",textAlign:phone?"center":"left"}}>
-<motion.h1 {...enter(.12)} style={{fontSize:phone?"min(10.45vw,61px)":"min(5.88vw,103px)",lineHeight:1.08,letterSpacing:"-.052em",fontWeight:715,color:ink,transition:ease,margin:0}}>{title}<br/><span style={{color:dark?"#87D6F3":blue,transition:ease}}>{second}</span></motion.h1>
+<motion.h1 {...enter(.12)} style={{fontSize:phone?(darkOverride!==undefined?"min(10.45cqw,61px)":"min(10.45vw,61px)"):"min(5.88vw,103px)",lineHeight:1.08,letterSpacing:"-.052em",fontWeight:715,color:ink,transition:ease,margin:0}}>{title}<br/><span style={{color:dark?"#87D6F3":blue,transition:ease}}>{second}</span></motion.h1>
 <motion.p {...enter(.22)} style={{fontSize:phone?15:"clamp(17px,1.44vw,23px)",lineHeight:phone?1.45:1.54,color:dark?"#CFDCE4":"#3C5869",transition:ease,margin:phone?"10px auto 14px":"22px 0 28px",maxWidth:phone?475:"89%"}}>{description}</motion.p>
 <motion.div {...enter(.3)} style={{display:"flex",justifyContent:phone?"center":"flex-start",alignItems:"center",gap:phone?8:14,flexWrap:"wrap"}}>
-{[[trial,"7 күн тегін оқу"],["#courses","Курстарды көру"]].map(([url,label],i)=><motion.a key={label} href={url} onClick={i?jump:undefined} whileTap={still?undefined:{scale:.965}} whileHover={still?undefined:{y:-3,boxShadow:i?"0 8px 18px #00446616":"0 9px 23px #d9a60040"}} style={{...cta,boxSizing:"border-box",fontSize:phone?15:16,padding:phone?"0 10px":"0 24px",width:phone?"100%":"auto",maxWidth:phone?420:undefined,border:i?line:"none",background:i?"transparent":accent,color:i?blue:"#062F43",height:phone?47:56}}>{label}</motion.a>)}
+{[[trial,config?.trial_label??"7 күн тегін оқу"],["#courses",config?.courses_label??"Курстарды көру"]].map(([url,label],i)=><motion.a key={label} href={url} onClick={i?jump:undefined} whileTap={still?undefined:{scale:.965}} whileHover={still?undefined:{y:-3,boxShadow:i?"0 8px 18px #00446616":"0 9px 23px #d9a60040"}} style={{...cta,boxSizing:"border-box",fontSize:phone?15:16,padding:phone?"0 10px":"0 24px",width:phone?"100%":"auto",maxWidth:phone?420:undefined,border:i?line:"none",background:i?"transparent":accent,color:i?blue:"#062F43",height:phone?47:56}}>{label}</motion.a>)}
 </motion.div>
-<HeroStatistics />
+<HeroStatistics items={stats?.filter(s=>s.published)} />
 </div>
 {!phone&&gallery}
-</section>
+</section>}
 <div aria-hidden="true" style={{borderTop:dark?"1px solid #ffffff30":"1px solid #bad4df"}}/>
 <dialog ref={dialog} aria-labelledby="lessonTitle" onClick={e=>{if(e.target===dialog.current)dialog.current?.close()}} style={{position:"fixed",inset:0,margin:"auto",border:0,borderRadius:22,padding:0,width:"min(530px,92vw)",maxHeight:"88svh",color:ink,background:dark?"#082336":"white",boxShadow:"0 0 0 150vmax #001322a8"}}>
 <div style={{padding:phone?22:34}}>

@@ -14,7 +14,7 @@ class RequestLimitsMiddleware:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope['method'] not in ('POST','PUT','PATCH'):
             return await self.app(scope,receive,send)
-        photo_upload = scope['path'].startswith('/admin/student-results')
+        photo_upload = scope['path'].startswith('/admin/student-results') or scope['path'] == '/admin/landing/media'
         upload = scope['path']=='/files/upload' or scope['path'].endswith('/import-docx') or photo_upload
         if upload:
             try:

@@ -94,7 +94,7 @@ function AuthedShell({ children }: { children: ReactNode }) {
     nav.push({ href: '/top', label: 'top', icon: <Trophy size={20} /> })
     nav.push({ href: '/ent-trial', label: 'entTrial', icon: <ClipboardList size={20} /> })
     nav.push({ href: '/admin', label: 'adminPanel', icon: <Users size={20} /> })
-    nav.push({ href: '/admin/student-results', label: 'studentResults', icon: <Trophy size={20} /> })
+    nav.push({ href: '/admin/landing', label: 'landingEditor', icon: <Trophy size={20} /> })
     nav.push({ href: '/admin/leads', label: 'leadRequests', icon: <ClipboardList size={20} /> })
     nav.push({ href: '/admin/audit-logs', label: 'auditLog', icon: <History size={20} /> })
   }

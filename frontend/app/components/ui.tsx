@@ -352,12 +352,14 @@ export function Modal({
   title,
   children,
   closeDisabled = false,
+  wide = false,
 }: {
   open: boolean
   onClose: () => void
   title: string
   children: ReactNode
   closeDisabled?: boolean
+  wide?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -406,7 +408,7 @@ export function Modal({
       <div
         ref={panel}
         tabIndex={-1}
-        className="w-full max-w-lg rounded-2xl border border-border bg-surface shadow-2xl animate-fade-in"
+        className={`w-full ${wide?'max-w-[1440px]':'max-w-lg'} rounded-2xl border border-border bg-surface shadow-2xl animate-fade-in`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

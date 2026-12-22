@@ -16,7 +16,7 @@ from core.config import CORS_ORIGINS, validate_production_config
 from core.db import get_pool, close_pool
 from core.quiz_attempts import finalize_expired_quizzes
 from core.http_limits import RequestLimitsMiddleware
-from routers import admin, audit, auth, courses, enrollments, ent_trial, files, grades, homework, leads, quizzes, search, student_results
+from routers import admin, audit, auth, courses, enrollments, ent_trial, files, grades, homework, leads, quizzes, search, student_results, landing
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +142,7 @@ app.include_router(search.router)
 app.include_router(ent_trial.router)
 app.include_router(audit.router)
 app.include_router(student_results.router)
+app.include_router(landing.router)
 
 
 @app.get("/health")

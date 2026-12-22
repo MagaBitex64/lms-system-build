@@ -83,7 +83,7 @@ export default function FenomenStory({ dark }: { dark: boolean }) {
   function go(index: number) {
     if (index < 0) return
     if (index >= scenes.length) {
-      document.getElementById('process-title')?.scrollIntoView({ behavior: manual ? 'instant' : 'smooth', block: 'start' })
+      (story.current?.nextElementSibling ?? document.getElementById('process-title'))?.scrollIntoView({ behavior: manual ? 'instant' : 'smooth', block: 'start' })
       return
     }
     if (manual) {
@@ -100,7 +100,7 @@ export default function FenomenStory({ dark }: { dark: boolean }) {
     window.scrollTo({ top, behavior: 'instant' })
   }
 
-  return <section className="fenomen-story" ref={story} data-theme={dark ? 'dark' : 'light'} data-manual={manual} aria-labelledby="fenomen-story-title">
+  return <section id="story" className="fenomen-story" ref={story} data-theme={dark ? 'dark' : 'light'} data-manual={manual} aria-labelledby="fenomen-story-title">
     <div className="story-pin" ref={pin}>
       <div className="story-center story-wrap">
         <article className="story-copy">

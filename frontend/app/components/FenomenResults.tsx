@@ -7,8 +7,9 @@ import { fetcher } from '@/lib/api'
 import { resultPhoto, type StudentResult } from '@/lib/student-results'
 import styles from './fenomen-results.module.css'
 
-export default function FenomenResults({ dark }: { dark: boolean }) {
-  const { data, error, mutate } = useSWR<StudentResult[]>('/public/student-results', fetcher, { revalidateOnFocus: true })
+export default function FenomenResults({ dark, rows, photos }: { dark: boolean; rows?:StudentResult[]; photos?:Record<string,string> }) {
+  const { data: fetched, error, mutate } = useSWR<StudentResult[]>(rows?null:'/public/student-results', fetcher, { revalidateOnFocus: true })
+  const data = rows ?? fetched
   const [selected, setSelected] = useState<number | null>(null)
   const strip = useRef<HTMLDivElement>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
@@ -44,7 +45,7 @@ export default function FenomenResults({ dark }: { dark: boolean }) {
           </div>
           <div key={`photo-${result.id}`} className={styles.portrait}>
             <svg className={styles.orbit} aria-hidden="true" viewBox="-420 -300 840 600"><g fill="none" stroke="#a7efff" strokeOpacity=".18" transform="rotate(-29)">{Array.from({length:8},(_,j)=><ellipse key={j} rx={355+j*18} ry={97+j*12}/>)}<circle cx="-355" cy="0" r="7" fill="#ffce26"/><circle cx="320" cy="-98" r="5" fill="#b2f3ff"/></g></svg>
-            <img src={resultPhoto(result.photo)} alt={result.full_name} />
+            <div className={styles.crop}><img src={photos?.[result.photo??'']||resultPhoto(result.photo)} alt={result.full_name} style={{objectPosition:`${result.crop_x??50}% ${result.crop_y??28}%`,transform:`scale(${(result.zoom??100)/100})`,transformOrigin:`${result.crop_x??50}% ${result.crop_y??28}%`}} /></div>
           </div>
         </div>
         {data && data.length > 1 && <div className={styles.strip}>
@@ -52,7 +53,7 @@ export default function FenomenResults({ dark }: { dark: boolean }) {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
             e.preventDefault(); const next = (index + (e.key === 'ArrowLeft' ? -1 : 1) + data.length) % data.length
             setSelected(data[next].id); strip.current?.querySelectorAll('button')[next]?.focus({preventScroll:true})
-          }}>{data.map(row => <button type="button" key={row.id} aria-pressed={row.id === result.id} aria-label={`${row.full_name}, ${row.score} балл`} className={styles.person} onClick={() => setSelected(row.id)}><img src={resultPhoto(row.photo)} alt="" /><span>{row.full_name.split(' ').at(-1)}<small>{row.score} балл</small></span></button>)}</div>
+          }}>{data.map(row => <button type="button" key={row.id} aria-pressed={row.id === result.id} aria-label={`${row.full_name}, ${row.score} балл`} className={styles.person} onClick={() => setSelected(row.id)}><img src={photos?.[row.photo??'']||resultPhoto(row.photo)} alt="" /><span>{row.full_name.split(' ').at(-1)}<small>{row.score} балл</small></span></button>)}</div>
           <div className={styles.controls}><button type="button" aria-label="Алдыңғы нәтиже" onClick={() => move(-1)}><ArrowLeft size={21}/></button><button type="button" aria-label="Келесі нәтиже" onClick={() => move(1)}><ArrowRight size={21}/></button></div>
         </div>}
       </div>}
