@@ -15,7 +15,7 @@ import styles from './landing.module.css'
 import Fenomen from './components/Fenomen'
 import FenomenStory from './components/FenomenStory'
 import FenomenSteps from './components/FenomenSteps'
-import { PlatformDashboardPreview, PlatformFeatureArt } from './components/landing-platform-preview'
+import FenomenResults from './components/FenomenResults'
 
 const whatsappUrl = 'https://api.whatsapp.com/send?phone=7474794383'
 const mapUrl = 'https://2gis.kz/shymkent/geo/70000001026160761/69.614394,42.304299'
@@ -27,12 +27,6 @@ const branchMapTiles = Array.from({ length: 12 }, (_, index) => {
 })
 
 const landingImages = {
-  results: [
-    '/landing/results/student-1.jpg',
-    '/landing/results/student-2.jpg',
-    '/landing/results/student-3.jpg',
-    '/landing/results/student-4.jpg',
-  ],
   teachers: [
     '/landing/teachers/teacher-01.jpg',
     '/landing/teachers/teacher-02.jpg',
@@ -56,20 +50,6 @@ const courses = [
   { icon: BookOpen, title: 'Оқу сауаттылығы', text: 'Мәтінмен жұмыс, талдау және жауап стратегиялары', tone: 'Reading', art: 'reading' },
   { icon: BarChart3, title: 'Математикалық сауаттылық', text: 'Күнделікті өмірдегі есептер және логика', tone: 'Literacy', art: 'literacy' },
   { icon: Laptop, title: 'Информатика', text: 'Алгоритмдер, код, ақпараттық технологиялар', tone: 'Informatics', art: 'informatics' },
-]
-
-const platformItems = [
-  { icon: MonitorPlay, title: 'Бейнесабақтар', text: 'Тақырыптарды өзіңізге ыңғайлы уақытта оқып, қайталайсыз.' },
-  { icon: ClipboardCheck, title: 'Тапсырмалар', text: 'Әр сабақтан кейін алған біліміңізді тәжірибеде бекітесіз.' },
-  { icon: ClipboardList, title: 'Апталық сынақ тесттері', text: 'Біліміңізді тексеріп, ҰБТ форматына дайындаласыз.' },
-  { icon: BarChart3, title: 'Нәтижені бақылау', text: 'Жетістіктеріңізді бақылап, қай тақырыпқа көбірек көңіл бөлу керегін анықтайсыз.' },
-]
-
-const results = [
-  { name: 'Жарқынбай Диана', score: '126 балл', subjects: 'Химия — Биология', quote: 'Түсінбеген тақырыптарымды ретке келтіріп, баллымды біртіндеп көтердім.', image: landingImages.results[0] },
-  { name: 'Балқыбек Сұңқар', score: '124 балл', subjects: 'География — Математика', quote: 'Әр аптадағы бақылау қай жерге көбірек күш салу керек екенін анық көрсетті.', image: landingImages.results[1] },
-  { name: 'Түйіш Шыңғысхан', score: '125 балл', subjects: 'Информатика — Математика', quote: 'Есептің жауабын жаттағаннан гөрі, шешу жолын түсінуді үйрендім.', image: landingImages.results[2] },
-  { name: 'Хусайнова Медина', score: '121 балл', subjects: 'Ағылшын тілі — Дүниежүзі тарихы', quote: 'Сабақтың түсіндірілуі мен мұғалімнің қолдауы өзіме деген сенімімді арттырды.', image: landingImages.results[3] },
 ]
 
 const teachers = [
@@ -108,81 +88,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function PlatformSection() {
-  const sectionRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const section = sectionRef.current
-    if (!section || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      section.classList.add(styles.showcaseRevealed)
-      observer.disconnect()
-    }, { threshold: 0.08 })
-    section.classList.add(styles.showcasePending)
-    observer.observe(section)
-    return () => observer.disconnect()
-  }, [])
-
-  return <section ref={sectionRef} className={styles.platformShowcaseWrap} aria-labelledby="platform-showcase-title">
-    <div className={styles.platformShowcase}>
-      <div className={styles.showcaseCopy}>
-        <span className={styles.showcaseEyebrow}><i />FENOMEN ПЛАТФОРМАСЫ</span>
-        <h2 id="platform-showcase-title">Дайындыққа қажеттінің бәрі <em>бір жерде</em></h2>
-        <p>Бейнесабақтар, тапсырмалар, сынақ тесттері және оқу нәтижелері — барлығы бір платформада.</p>
-        <a href="#contact" className={`${styles.primaryButton} ${styles.showcaseCta}`}>Алғашқы аптаны бастау <ArrowRight size={18} /></a>
-      </div>
-      <PlatformDashboardPreview />
-      <div className={styles.showcaseFeatures}>{platformItems.map(({ icon: Icon, title, text }, index) => <article className={`${styles.showcaseFeature} ${styles[`showcaseTone${index + 1}`]}`} key={title}>
-        <div className={styles.showcaseFeatureVisual}><span><Icon size={25} /></span><PlatformFeatureArt feature={index + 1} /></div>
-        <h3>{title}</h3><p>{text}</p>
-      </article>)}</div>
-    </div>
-  </section>
-}
-
-function ResultsSection() {
-  const sectionRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const section = sectionRef.current
-    if (!section || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        section.classList.add(styles.studentResultsRevealed)
-        observer.disconnect()
-      }
-    }, { threshold: 0.08 })
-    section.classList.add(styles.studentResultsPending)
-    observer.observe(section)
-    return () => observer.disconnect()
-  }, [])
-
-  return <section ref={sectionRef} id="results" className={styles.studentResults} aria-labelledby="student-results-title">
-    <div className={styles.studentResultsInner}>
-      <div className={styles.studentResultsHeading}>
-        <span className={styles.studentResultsEyebrow}>НАҚТЫ НӘТИЖЕЛЕР</span>
-        <h2 id="student-results-title">Оқушыларымыздың <em>жетістіктері</em></h2>
-        <p>Әр нәтиженің артында жүйелі дайындық, ұстаздардың қолдауы және оқушының еңбегі бар.</p>
-      </div>
-      <div className={styles.studentResultsGrid}>
-        {results.map((student) => <article className={styles.studentResultCard} key={student.name}>
-          <div className={styles.studentResultPhoto}>
-            <div className={styles.studentResultPortrait}>
-              <Image src={student.image} alt={student.name} fill sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 25vw" />
-            </div>
-            <strong className={styles.studentResultScore}>{student.score}</strong>
-          </div>
-          <div className={styles.studentResultContent}>
-            <Quote aria-hidden="true" className={styles.studentResultQuoteIcon} />
-            <blockquote>{student.quote}</blockquote>
-            <div className={styles.studentResultIdentity}><h3>{student.name}</h3><p>{student.subjects}</p></div>
-          </div>
-        </article>)}
-      </div>
-    </div>
-  </section>
 }
 
 function TeachersSection() {
@@ -402,5 +307,5 @@ function LandingFooter() {
 
 export default function HomePage() {
   const [dark, setDark] = useState(false)
-  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><FenomenSteps dark={dark} /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
+  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><FenomenSteps dark={dark} /><FenomenResults dark={dark} /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
 }

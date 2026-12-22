@@ -14,15 +14,16 @@ class RequestLimitsMiddleware:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope['method'] not in ('POST','PUT','PATCH'):
             return await self.app(scope,receive,send)
-        upload = scope['path']=='/files/upload' or scope['path'].endswith('/import-docx')
+        photo_upload = scope['path'].startswith('/admin/student-results')
+        upload = scope['path']=='/files/upload' or scope['path'].endswith('/import-docx') or photo_upload
         if upload:
             try:
                 user = await get_current_user(Request(scope))
-                if scope['path'].endswith('/import-docx') and user['role'] not in ('admin','teacher'):
+                if (photo_upload and user['role'] != 'admin') or (scope['path'].endswith('/import-docx') and user['role'] not in ('admin','teacher')):
                     raise HTTPException(403,'Insufficient permissions')
             except HTTPException as exc:
                 return await JSONResponse({'detail':exc.detail},status_code=exc.status_code)(scope,receive,send)
-        limit = 26*1024*1024 if upload else 2*1024*1024
+        limit = 6*1024*1024 if photo_upload else 26*1024*1024 if upload else 2*1024*1024
         headers = dict(scope['headers'])
         try:
             length = int(headers.get(b'content-length',b'0'))

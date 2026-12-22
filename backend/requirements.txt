@@ -11,3 +11,4 @@ sqlalchemy==2.1.4
 alembic==1.20.0
 
 pypdf==6.21.4
+Pillow==12.2.0
