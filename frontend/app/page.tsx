@@ -14,7 +14,7 @@ import {
 import styles from './landing.module.css'
 import Fenomen from './components/Fenomen'
 import FenomenStory from './components/FenomenStory'
-import { ProcessArt } from './components/landing-process-art'
+import FenomenSteps from './components/FenomenSteps'
 import { PlatformDashboardPreview, PlatformFeatureArt } from './components/landing-platform-preview'
 
 const whatsappUrl = 'https://api.whatsapp.com/send?phone=7474794383'
@@ -56,14 +56,6 @@ const courses = [
   { icon: BookOpen, title: 'Оқу сауаттылығы', text: 'Мәтінмен жұмыс, талдау және жауап стратегиялары', tone: 'Reading', art: 'reading' },
   { icon: BarChart3, title: 'Математикалық сауаттылық', text: 'Күнделікті өмірдегі есептер және логика', tone: 'Literacy', art: 'literacy' },
   { icon: Laptop, title: 'Информатика', text: 'Алгоритмдер, код, ақпараттық технологиялар', tone: 'Informatics', art: 'informatics' },
-]
-
-const steps = [
-  ['Өтінім қалдыру', 'Өтінім қалдырыңыз. Менеджеріміз сізбен байланысып, оқу бағдарламасы туралы толық ақпарат береді.'],
-  ['Деңгейді анықтау', 'Бастапқы білім деңгейіңізді бағалап, мақсатыңызға сай дайындық бағытын таңдаймыз.'],
-  ['Оқуды бастау', 'Жеке кабинетіңіз ашылып, таңдаған курсыңыздың сабақтары мен материалдарына қол жеткізесіз.'],
-  ['Жүйелі дайындалу', 'Бейнесабақтарды көріп, тапсырмаларды орындайсыз және мұғалімдерден кері байланыс аласыз.'],
-  ['Нәтижеге жету', 'Апталық сынақ тесттері арқылы жетістігіңізді бақылап, әлсіз тақырыптарыңызды жақсартасыз.'],
 ]
 
 const platformItems = [
@@ -116,40 +108,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function HowItWorksSection() {
-  const sectionRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const section = sectionRef.current
-    if (!section || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      section.classList.add(styles.processRevealed)
-      observer.disconnect()
-    }, { threshold: 0.08 })
-    section.classList.add(styles.processPending)
-    observer.observe(section)
-    return () => observer.disconnect()
-  }, [])
-
-  return <section ref={sectionRef} className={styles.processSection} aria-labelledby="process-title">
-    <div className={styles.processInner}>
-      <div className={styles.processHeading}>
-        <span>5 ҚАРАПАЙЫМ ҚАДАМ</span>
-        <h2 id="process-title">Fenomen-де <em>оқу</em> қалай өтеді?</h2>
-        <p>Өтінім қалдырудан бастап ҰБТ нәтижесіне дейін — әр қадамыңызда сізге қолдау көрсетеміз.</p>
-      </div>
-      <ol className={styles.processTimeline}>{steps.map(([title, text], index) => <li key={title}>
-        <span className={styles.processNumber} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-        <article className={styles.processCard}>
-          <div className={styles.processIllustration}><ProcessArt step={index + 1} /></div>
-          <h3>{title}</h3><p>{text}</p>
-        </article>
-      </li>)}</ol>
-    </div>
-  </section>
 }
 
 function PlatformSection() {
@@ -444,5 +402,5 @@ function LandingFooter() {
 
 export default function HomePage() {
   const [dark, setDark] = useState(false)
-  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><HowItWorksSection /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
+  return <main className={styles.landing}><Fenomen onThemeChange={setDark} /><FenomenStory dark={dark} /><FenomenSteps dark={dark} /><PlatformSection /><ResultsSection /><TeachersSection /><BranchSection /><LeadFormSection /><FAQSection /><LandingFooter /></main>
 }
