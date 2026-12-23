@@ -17,18 +17,13 @@ import FenomenStory from './components/FenomenStory'
 import FenomenSteps from './components/FenomenSteps'
 import FenomenResults from './components/FenomenResults'
 import FenomenTeachers from './components/FenomenTeachers'
+import FenomenBranch from './components/FenomenBranch'
 import useSWR from 'swr'
 import { fetcher } from '@/lib/api'
 import type { LandingContent, SectionKey } from '@/lib/landing'
 
 const whatsappUrl = 'https://api.whatsapp.com/send?phone=7474794383'
 const mapUrl = 'https://2gis.kz/shymkent/geo/70000001026160761/69.614394,42.304299'
-const branchMapTiles = Array.from({ length: 12 }, (_, index) => {
-  const column = index % 4
-  const row = Math.floor(index / 4)
-  const subdomains = ['a', 'b', 'c']
-  return `https://${subdomains[(column + row) % subdomains.length]}.tile.openstreetmap.org/${17}/${90880 + column}/${48505 + row}.png`
-})
 
 const courses = [
   { icon: Calculator, title: 'Математика', text: 'Теория, есептер, ҰБТ форматы', tone: 'Math', art: 'math' },
@@ -64,47 +59,6 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function BranchSection() {
-  return <section id="branch" className={styles.branchSection} aria-labelledby="branch-title">
-    <div className={styles.branchShowcase}>
-      <div className={styles.branchVisual}>
-        <Image src="/landing/branch/fenomen-building.png" alt="Шымкенттегі Fenomen мектебінің нақты ғимараты" fill sizes="(max-width: 780px) 100vw, 55vw" />
-        <div className={styles.branchHours}>
-          <span><Clock3 size={24} /></span>
-          <p><small>Жұмыс уақыты</small><strong>09:00 – 18:00</strong><small>Демалыссыз</small></p>
-        </div>
-        <a className={styles.branchMapCard} href={mapUrl} target="_blank" rel="noreferrer" aria-label="2GIS картасында Шымкент қаласы, Төле би, 32А мекенжайын ашу">
-          <span className={styles.branchMapTiles} aria-hidden="true">
-            {branchMapTiles.map((tile) => <img key={tile} src={tile} alt="" loading="lazy" />)}
-          </span>
-          <span className={styles.branchMapPin} aria-hidden="true"><MapPin size={34} fill="currentColor" /></span>
-          <span className={styles.branchMapLabel}><strong>Шымкент қаласы,<br />Төле би, 32А</strong></span>
-          <span className={styles.branchMapAttribution}>© OpenStreetMap contributors</span>
-        </a>
-      </div>
-      <div className={styles.branchDetails}>
-        <span className={styles.branchEyebrow}><MapPin size={18} /> ШЫМКЕНТТЕГІ FENOMEN</span>
-        <h2 id="branch-title">Филиалға келіп<br /><em>оқыңыз</em></h2>
-        <p className={styles.branchDescription}>Бетпе-бет сабақ оқығыңыз келсе, Шымкенттегі филиалымызға келіңіз. Мұнда тыныш оқу ортасы, мұғаліммен тікелей жұмыс және тұрақты бақылау бар.</p>
-        <a className={styles.branchAddress} href={mapUrl} target="_blank" rel="noreferrer">
-          <span className={styles.branchAddressIcon}><MapPin size={24} /></span>
-          <span><small>Мекенжайымыз</small><strong>Шымкент қаласы, Төле би, 32А</strong></span>
-          <ExternalLink size={20} />
-        </a>
-        <div className={styles.branchBenefits}>
-          <div><span><GraduationCap size={23} /></span><p>Жайлы және тыныш оқу ортасы</p></div>
-          <div><span><UsersRound size={23} /></span><p>Мұғаліммен тікелей жұмыс</p></div>
-          <div><span><BarChart3 size={23} /></span><p>Тұрақты бақылау және қолдау</p></div>
-        </div>
-        <div className={styles.branchCtas}>
-          <a className={styles.branchWhatsapp} href={whatsappUrl} target="_blank" rel="noreferrer"><WhatsAppIcon /> WhatsApp арқылы жазылу <ArrowRight size={19} /></a>
-          <a className={styles.branchMapLink} href={mapUrl} target="_blank" rel="noreferrer"><MapPin size={20} /> Картадан көру</a>
-        </div>
-      </div>
-    </div>
-  </section>
 }
 
 function LeadFormSection() {
@@ -213,7 +167,8 @@ export default function HomePage() {
   const [dark,setDark]=useState(false)
   const {data,error,mutate}=useSWR<LandingContent>('/public/landing',fetcher)
   const sections=data?.sections??(['hero','story','steps','results','teachers'] as SectionKey[]).map(key=>({key,published:true}))
-  const hiddenSections=sections.filter(s=>!s.published).map(s=>s.key)
+  const hiddenSections:string[]=sections.filter(s=>!s.published).map(s=>s.key)
+  if(data&&!data.branches?.length)hiddenSections.push('branch')
   const render=(key:SectionKey)=>{
     switch(key){
       case 'hero':return <Fenomen hiddenSections={hiddenSections} onThemeChange={setDark} config={data?.hero} stats={data?.stats}/>;
@@ -223,5 +178,5 @@ export default function HomePage() {
       case 'teachers':return data?<FenomenTeachers dark={dark} rows={data.teachers}/>:<section id="teachers" className="p-8">{error?<button onClick={()=>mutate()}>Қайта жүктеу</button>:'Мұғалімдер жүктелуде…'}</section>;
     }
   }
-  return <main className={styles.landing}>{sections.some(s=>s.key==='hero'&&!s.published)&&<Fenomen hideHero hiddenSections={hiddenSections} onThemeChange={setDark}/>} {sections.map(({key,published})=>published?<Fragment key={key}>{render(key)}</Fragment>:null) }<BranchSection/><LeadFormSection/><FAQSection/><LandingFooter hiddenSections={hiddenSections}/></main>
+  return <main className={styles.landing}>{sections.some(s=>s.key==='hero'&&!s.published)&&<Fenomen hideHero hiddenSections={hiddenSections} onThemeChange={setDark}/>} {sections.map(({key,published})=>published?<Fragment key={key}>{render(key)}</Fragment>:null) }{data?.branches&&<FenomenBranch rows={data.branches} dark={dark}/>}<LeadFormSection/><FAQSection/><LandingFooter hiddenSections={hiddenSections}/></main>
 }

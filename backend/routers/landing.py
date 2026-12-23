@@ -2,6 +2,9 @@
 import asyncio
 import json
 import uuid
+import re
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
 from fastapi.responses import JSONResponse, FileResponse
@@ -63,6 +66,49 @@ class Teacher(Strict):
         return self
 
 
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+class Branch(Strict):
+    id: str = Field(min_length=1, max_length=64)
+    city: str = Field(min_length=1, max_length=100)
+    heading: str = Field(min_length=1, max_length=150)
+    address: str = Field(min_length=1, max_length=250)
+    latitude: float = Field(ge=-85, le=85, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    timezone: str = Field(min_length=1, max_length=100)
+    hours: dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], tuple[str, str] | None] | None
+    whatsapp: str = Field(max_length=15, pattern=r"^(?:[1-9][0-9]{6,14})?$")
+    whatsapp_message: str = Field(max_length=1000)
+    route_url: str = Field(max_length=2048)
+    photo: str | None = None
+    published: bool
+
+    @model_validator(mode="after")
+    def valid_branch(self):
+        if not all(value.strip() for value in (self.city, self.heading, self.address)):
+            raise ValueError("Қала, тақырып пен мекенжайды енгізіңіз")
+        try:
+            ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Уақыт белдеуі жарамсыз")
+        if self.hours is not None:
+            if set(self.hours) != set(DAYS):
+                raise ValueError("Аптаның барлық күндерін көрсетіңіз")
+            for pair in self.hours.values():
+                if pair and (any(not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", t) for t in pair) or pair[0] >= pair[1]):
+                    raise ValueError("Жұмыс уақыты дұрыс емес: жабылу уақыты ашылудан кейін болуы керек")
+        if self.route_url:
+            try:
+                url = urlsplit(self.route_url)
+                valid = url.scheme == "https" and bool(url.hostname) and not url.username and not url.password and not any(ch.isspace() for ch in self.route_url)
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("Маршрут сілтемесі HTTPS болуы керек")
+        return self
+
+
 class Section(Strict):
     key: Literal["hero", "story", "steps", "results", "teachers"]
     published: bool
@@ -72,12 +118,15 @@ class Content(Strict):
     hero: Hero
     stats: list[Stat] = Field(min_length=3, max_length=3)
     teachers: list[Teacher] = Field(max_length=150)
+    branches: list[Branch] = Field(max_length=50)
     sections: list[Section] = Field(min_length=5, max_length=5)
 
     @model_validator(mode="after")
     def unique(self):
         if set(x.key for x in self.sections) != set(KEYS) or len(set(x.id for x in self.teachers)) != len(self.teachers):
             raise ValueError("Duplicate sections or profiles")
+        if len({branch.id for branch in self.branches}) != len(self.branches):
+            raise ValueError("Duplicate branch IDs")
         return self
 
 
@@ -181,11 +230,11 @@ def changed(old, new):
 
 
 async def validate_media(conn, content):
-    for teacher in content["teachers"]:
-        path = teacher["photo"]
+    for record in [*content["teachers"], *content["branches"]]:
+        path = record["photo"]
         if not path:
             continue
-        if path in [f"/landing/teachers/teacher-{i:02d}.{ 'png' if i in (7,9) else 'jpg'}" for i in range(1,11)]:
+        if path == "/landing/branch/fenomen-building.png" or path in [f"/landing/teachers/teacher-{i:02d}.{ 'png' if i in (7,9) else 'jpg'}" for i in range(1,11)]:
             continue
         try:
             if not path.startswith("/public/landing/media/"):
@@ -203,6 +252,7 @@ async def public_landing():
     current = await state(pool)
     result = current["published"]
     result["teachers"] = [t for t in result["teachers"] if t["published"]]
+    result["branches"] = [branch for branch in result["branches"] if branch["published"]]
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 
@@ -315,7 +365,7 @@ async def photo_response(media_id, public):
     pool=await get_pool()
     if public:
         content=(await state(pool))["published"]
-        if not any(t["published"] and t["photo"]==f"/public/landing/media/{media_id}" for t in content["teachers"]) and not await pool.fetchval("SELECT 1 FROM student_results WHERE published AND photo_path=$1 LIMIT 1",f"/public/landing/media/{media_id}"):
+        if not any(t["published"] and t["photo"]==f"/public/landing/media/{media_id}" for t in [*content["teachers"], *content["branches"]]) and not await pool.fetchval("SELECT 1 FROM student_results WHERE published AND photo_path=$1 LIMIT 1",f"/public/landing/media/{media_id}"):
             raise HTTPException(404,"Фото табылмады.")
     stored=await pool.fetchval("SELECT stored_name FROM landing_media WHERE id=$1",media_id)
     if not stored or not storage.exists(stored):
