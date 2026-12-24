@@ -1,0 +1,66 @@
+.section {
+  --paper:#fff;--ink:#092d3c;--muted:#48646f;--line:#d8e5eb;--teal:#006a83;--hover:#eaf9fc;
+  background:#f3f9fb;padding:clamp(24px,4vw,64px) 5%;font:16px "Fenomen Inter",Arial,sans-serif;
+}
+.section[data-theme=dark] {
+  --paper:#0b2230;--ink:#f1fcff;--muted:#acc9d4;--line:#2b4a59;--teal:#93e4fa;--hover:#123744;
+  background:#041019;
+}
+.container {max-width:1440px;margin:auto;container-type:inline-size}
+.panel {
+  display:flex;align-items:center;gap:4%;position:relative;isolation:isolate;overflow:hidden;
+  background:radial-gradient(ellipse at 29% 112%,#00899a,transparent 54%),linear-gradient(116deg,#052b40,#00536a);
+  padding:4.4cqw;border-radius:34px;
+}
+.section[data-theme=dark] .panel {background:radial-gradient(ellipse at 29% 112%,#006778,transparent 60%),linear-gradient(116deg,#082235,#054154)}
+.intro {width:49%;align-self:stretch;color:white;padding:2% 0 0 1%}
+.eyebrow {display:flex;align-items:center;gap:12px;font-size:12px;letter-spacing:2px;font-weight:700}
+.eyebrow::before {content:"";height:2px;width:28px;background:#ffd32a}
+.intro h2 {font-size:5cqw;line-height:1.05;letter-spacing:-.058em;margin:28px 0 18px;font-weight:700;overflow-wrap:anywhere}
+.intro em {color:#99eafa;font-style:normal}
+.intro p {font-size:clamp(16px,1.65cqw,21px);max-width:390px;color:#d4eef4;line-height:1.5}
+.flight {position:absolute;bottom:0;left:0;width:51%;height:auto;z-index:-1;overflow:visible;pointer-events:none}
+.trail {fill:none;stroke:#a3f4ff;stroke-width:2.1;opacity:.75;stroke-dasharray:7 10;animation:flow 8s linear infinite}
+.plane {animation:float 5s ease-in-out infinite;filter:drop-shadow(2px 12px 10px #00293f44)}
+.formCard {width:47%;min-width:0;min-height:550px;background:var(--paper);color:var(--ink);border-radius:24px;padding:clamp(24px,3cqw,40px);box-shadow:0 15px 40px #00182726}
+.top,.choice,.primary,.whatsapp,.top button {display:flex;align-items:center;gap:10px}
+.top {justify-content:space-between;min-height:36px;color:var(--teal);font-size:14px;font-weight:700}
+.top button {font:inherit;color:var(--muted);min-height:36px;cursor:pointer}
+.top button:hover {text-decoration:underline}
+.track {height:5px;margin:12px 0 28px;border-radius:12px;background:var(--line);overflow:hidden}
+.track div {height:100%;background:#f8c914;transition:width .45s}
+.step {animation:enter .32s ease-out}
+.step h3 {font-size:clamp(25px,2.55cqw,34px);font-weight:700;margin:0 0 22px;line-height:1.13;letter-spacing:-.045em;outline:none;overflow-wrap:anywhere}
+.choices {display:grid;gap:10px}
+.choice,.step input:not([type=checkbox]) {width:100%;border:1px solid var(--line);border-radius:14px;min-height:58px;padding:10px 18px}
+.choice {justify-content:space-between;text-align:left;font-weight:700;transition:.22s;cursor:pointer;overflow-wrap:anywhere}
+.choice svg {color:var(--teal);transition:.22s;flex:none}
+.choice:is(:hover,[aria-pressed=true]) {background:var(--hover);border-color:var(--teal)}
+.choice:is(:hover,[aria-pressed=true]) svg {transform:translateX(4px)}
+.step label {display:block;font-size:14px;font-weight:700;margin:12px 0 0}
+.step input:not([type=checkbox]) {font-size:16px;min-height:52px;margin-top:6px;font-weight:400}
+.step .consent {display:flex;align-items:flex-start;gap:8px;font-size:12px;font-weight:400;color:var(--muted)}
+.consent input {margin-top:3px;width:16px;height:16px;flex:none;accent-color:var(--teal)}
+.primary {justify-content:center;width:100%;background:#ffd128;color:#072b38;font-weight:700;min-height:56px;margin-top:16px;border-radius:13px;padding:9px;text-align:center;cursor:pointer;transition:background .2s}
+.primary:hover {background:#ffdb53}.primary:disabled {opacity:.68;cursor:wait}
+.hint,.success p {font-size:13px;line-height:1.5;color:var(--muted);margin:10px 0 0;text-align:center}
+.error {color:#a92c22;font-size:14px;margin-top:8px}.section[data-theme=dark] .error {color:#ff9e92}
+.whatsapp {justify-content:center;width:fit-content;margin:12px auto 0;min-height:44px;font-size:14px;color:var(--teal);font-weight:700}
+.whatsapp svg {width:19px;height:19px;color:#10ad77}.whatsapp:hover {text-decoration:underline}
+.success {text-align:center;padding-top:32px}.check {height:68px;width:68px;padding:17px;margin:0 auto 22px;border-radius:50%;background:#d9f8ef;color:#027350;animation:enter .5s}
+.formCard :is(a,button,input):focus-visible {outline:3px solid #149fc2;outline-offset:2px}
+@keyframes flow {to{stroke-dashoffset:-170}}
+@keyframes float {50%{transform:translate(4px,-9px)}}
+@keyframes enter {from{opacity:0;transform:translateY(10px)}}
+@container(max-width:870px) {.panel{padding:3cqw;gap:3%}.intro{width:44%}.formCard{width:53%}.flight{width:47%}}
+@container(max-width:700px) {
+  .panel{display:block;padding:16px;border-radius:23px}.intro,.formCard{width:100%}
+  .intro{position:relative;padding:8px 5px 20px}.intro p{font-size:14px;width:77%}
+  .eyebrow{font-size:10px}.intro h2{font-size:clamp(23px,8.2cqw,43px);margin:14px 0 10px}
+  .intro h2 br:first-child{display:none}.flight{width:49%;left:60%;bottom:12%}.trail{opacity:.35}
+  .formCard{min-height:428px;padding:16px;border-radius:17px}.track{margin:6px 0 17px}
+  .step h3{font-size:23px;margin-bottom:15px}.choice{min-height:49px;padding:8px 13px;font-size:15px}
+  .choices{gap:7px}.whatsapp{margin-top:6px}.top,.top button{font-size:12px}.success{padding:12px 0}
+  .primary{min-height:49px}.step input:not([type=checkbox]){min-height:46px}
+}
+@media(prefers-reduced-motion:reduce){.panel *{animation:none!important;transition:none!important}}

@@ -28,7 +28,7 @@ export class ApiError extends Error {
 
 export async function api<T = unknown>(
   path: string,
-  options: { method?: string; body?: unknown; formData?: FormData } = {},
+  options: { method?: string; body?: unknown; formData?: FormData; signal?: AbortSignal } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {}
   const token = getToken()
@@ -44,6 +44,7 @@ export async function api<T = unknown>(
     method: options.method || (body ? 'POST' : 'GET'),
     headers,
     body,
+    signal: options.signal,
   })
   if (!res.ok) {
     let detail = res.statusText

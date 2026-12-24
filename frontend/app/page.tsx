@@ -1,16 +1,8 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { Fragment, useState } from 'react'
 import Image from 'next/image'
-import Link from 'next/link'
-import { api } from '@/lib/api'
-import { validateLead } from '@/lib/lead-validation'
-import {
-  ArrowRight, Atom, BarChart3, BookOpen, Check,
-  ChevronDown, ChevronLeft, ChevronRight, Clock3, ExternalLink, FlaskConical, GraduationCap, History, Laptop,
-  MapPin, Menu, MonitorPlay, Quote, ClipboardCheck, ClipboardList,
-  Trophy, UsersRound, Calculator, Leaf, X,
-} from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import styles from './landing.module.css'
 import Fenomen from './components/Fenomen'
 import FenomenStory from './components/FenomenStory'
@@ -18,23 +10,13 @@ import FenomenSteps from './components/FenomenSteps'
 import FenomenResults from './components/FenomenResults'
 import FenomenTeachers from './components/FenomenTeachers'
 import FenomenBranch from './components/FenomenBranch'
+import FenomenConsultation from './components/FenomenConsultation'
 import useSWR from 'swr'
 import { fetcher } from '@/lib/api'
 import type { LandingContent, SectionKey } from '@/lib/landing'
 
 const whatsappUrl = 'https://api.whatsapp.com/send?phone=7474794383'
 const mapUrl = 'https://2gis.kz/shymkent/geo/70000001026160761/69.614394,42.304299'
-
-const courses = [
-  { icon: Calculator, title: 'Математика', text: 'Теория, есептер, ҰБТ форматы', tone: 'Math', art: 'math' },
-  { icon: Atom, title: 'Физика', text: 'Формулалар, заңдар және есептер', tone: 'Physics', art: 'physics' },
-  { icon: Leaf, title: 'Биология', text: 'Тірі ағзалар, жүйелер және практика', tone: 'Biology', art: 'biology' },
-  { icon: FlaskConical, title: 'Химия', text: 'Реакциялар, теңдеулер және есептер', tone: 'Chemistry', art: 'chemistry' },
-  { icon: History, title: 'Қазақстан тарихы', text: 'Негізгі оқиғалар, даталар және талдау', tone: 'History', art: 'history' },
-  { icon: BookOpen, title: 'Оқу сауаттылығы', text: 'Мәтінмен жұмыс, талдау және жауап стратегиялары', tone: 'Reading', art: 'reading' },
-  { icon: BarChart3, title: 'Математикалық сауаттылық', text: 'Күнделікті өмірдегі есептер және логика', tone: 'Literacy', art: 'literacy' },
-  { icon: Laptop, title: 'Информатика', text: 'Алгоритмдер, код, ақпараттық технологиялар', tone: 'Informatics', art: 'informatics' },
-]
 
 const faqs = [
   ['Алғашқы апта шынымен тегін бе?', 'Иә. Жеті күн ішінде сабаққа қатысып, оқу форматы мен мұғалімнің әдісін бағалай аласыз.'],
@@ -52,107 +34,8 @@ function WhatsAppIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a9.7 9.7 0 0 0-8.4 14.6L2.2 22l5.5-1.4A9.8 9.8 0 1 0 12 2Zm0 17.7a8 8 0 0 1-4.1-1.1l-.3-.2-3.2.9.9-3.1-.2-.3A8 8 0 1 1 12 19.7Zm4.4-6c-.2-.1-1.4-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.5 6.5 0 0 1-1.9-1.2 7.1 7.1 0 0 1-1.3-1.7c-.1-.2 0-.4.1-.5l.4-.5.2-.4c.1-.2 0-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3.7.3 1.2.5 1.6.6.7.2 1.3.2 1.8.1.6-.1 1.4-.6 1.6-1.1.2-.6.2-1.1.1-1.2-.1-.2-.3-.2-.5-.3Z" /></svg>
 }
 
-function Picture({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  return <div className={`${styles.picture} ${className}`}>{!failed && <Image src={src} alt={alt} fill quality={80} loading="lazy" sizes="(max-width: 640px) calc(100vw - 58px), (max-width: 1100px) calc(50vw - 56px), (max-width: 1440px) calc(25vw - 49px), 311px" onError={() => setFailed(true)} />}{failed && <GraduationCap aria-hidden="true" />}</div>
-}
-
 function SectionHead({ eyebrow, title, text, light = false }: { eyebrow: string; title: string; text?: string; light?: boolean }) {
   return <div className={`${styles.sectionHead} ${light ? styles.light : ''}`}><span>{eyebrow}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
-}
-
-function LeadFormSection() {
-  const sectionRef = useRef<HTMLElement>(null)
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [sent, setSent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const submitting = useRef(false)
-
-  useEffect(() => {
-    const section = sectionRef.current
-    if (!section || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      section.classList.add(styles.consultationRevealed)
-      observer.disconnect()
-    }, { threshold: 0.08 })
-    section.classList.add(styles.consultationPending)
-    observer.observe(section)
-    return () => observer.disconnect()
-  }, [])
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting.current) return
-    setSent(false)
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    const {errors: next, values} = validateLead({name: String(form.get('name') || ''), phone: String(form.get('phone') || ''), course: String(form.get('course') || '')})
-    setErrors(next)
-    if (Object.keys(next).length === 0) {
-      submitting.current = true
-      setBusy(true)
-      setSent(false)
-      try {
-        await api('/leads', {
-          body: {
-            ...values,
-            branch: 'Шымкент, Төле би, 32А',
-          },
-        })
-        setSent(true)
-        formElement.reset()
-      } catch {
-        setErrors({ form: 'Өтінімді жіберу мүмкін болмады. Қайтадан көріңіз.' })
-      } finally {
-        submitting.current = false
-        setBusy(false)
-      }
-    }
-  }
-  return <section id="contact" ref={sectionRef} className={styles.consultationSection} aria-labelledby="consultation-title">
-    <div className={styles.consultationPanel}>
-      <div className={styles.consultationCopy}>
-        <span className={styles.consultationEyebrow}>БІРІНШІ ҚАДАМ</span>
-        <h2 id="consultation-title">Кеңес алуға өтінім<br />қалдырыңыз</h2>
-        <p>Менеджеріміз сізбен хабарласып, оқу тәсілі, курс мазмұны мен филиал туралы сұрақтарыңызға жауап береді.</p>
-        <ul>
-          <li><Check aria-hidden="true" /> Деңгейіңізге сай дайындық бағыты</li>
-          <li><Check aria-hidden="true" /> Өзіңізге ыңғайлы оқу тәсілі</li>
-          <li><Check aria-hidden="true" /> Алғашқы апта тегін</li>
-        </ul>
-        <a className={styles.consultationWhatsapp} href={whatsappUrl} target="_blank" rel="noreferrer"><WhatsAppIcon /> WhatsApp арқылы жазылу</a>
-      </div>
-      <form className={styles.consultationForm} onSubmit={submit} noValidate aria-busy={busy}>
-        <label htmlFor="lead-name">Аты-жөніңіз
-          <input id="lead-name" name="name" required minLength={2} maxLength={120} placeholder="Аты-жөніңізді жазыңыз" aria-invalid={!!errors.name} aria-describedby={errors.name ? 'lead-name-error' : undefined} />
-          {errors.name && <small id="lead-name-error">{errors.name}</small>}
-        </label>
-        <label htmlFor="lead-phone">Телефон нөміріңіз
-          <input id="lead-phone" name="phone" type="tel" required maxLength={40} placeholder="+7 (___) ___-__-__" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? 'lead-phone-error' : undefined} />
-          {errors.phone && <small id="lead-phone-error">{errors.phone}</small>}
-        </label>
-        <label id="courses" htmlFor="lead-course">Қызықтырған курс
-          <span className={styles.consultationSelect}>
-            <select id="lead-course" name="course" defaultValue="" aria-invalid={!!errors.course} aria-describedby={errors.course ? 'lead-course-error' : undefined}>
-              <option value="" disabled>Курсты таңдаңыз</option>
-              {courses.map(course => <option key={course.title}>{course.title}</option>)}
-            </select>
-            <ChevronDown size={18} aria-hidden="true" />
-          </span>
-          {errors.course && <small id="lead-course-error">{errors.course}</small>}
-        </label>
-        <label htmlFor="lead-branch">Филиал
-          <input id="lead-branch" value="Шымкент, Төле би, 32А" readOnly />
-        </label>
-        <button className={styles.consultationSubmit} type="submit" disabled={busy}>
-          {busy ? 'Жіберілуде…' : 'Өтінім қалдыру'} <ArrowRight size={22} aria-hidden="true" />
-        </button>
-        {errors.form && <p className={styles.consultationError} role="alert">{errors.form}</p>}
-        {sent && <p className={styles.consultationSuccess} role="status"><Check aria-hidden="true" /> Өтініміңіз қабылданды! Менеджеріміз жақын арада хабарласады.</p>}
-      </form>
-    </div>
-  </section>
 }
 
 function FAQSection() {
@@ -178,5 +61,5 @@ export default function HomePage() {
       case 'teachers':return data?<FenomenTeachers dark={dark} rows={data.teachers}/>:<section id="teachers" className="p-8">{error?<button onClick={()=>mutate()}>Қайта жүктеу</button>:'Мұғалімдер жүктелуде…'}</section>;
     }
   }
-  return <main className={styles.landing}>{sections.some(s=>s.key==='hero'&&!s.published)&&<Fenomen hideHero hiddenSections={hiddenSections} onThemeChange={setDark}/>} {sections.map(({key,published})=>published?<Fragment key={key}>{render(key)}</Fragment>:null) }{data?.branches&&<FenomenBranch rows={data.branches} dark={dark}/>}<LeadFormSection/><FAQSection/><LandingFooter hiddenSections={hiddenSections}/></main>
+  return <main className={styles.landing}>{sections.some(s=>s.key==='hero'&&!s.published)&&<Fenomen hideHero hiddenSections={hiddenSections} onThemeChange={setDark}/>} {sections.map(({key,published})=>published?<Fragment key={key}>{render(key)}</Fragment>:null) }{data?.branches&&<FenomenBranch rows={data.branches} dark={dark}/>}{data?.consultation?.enabled?<FenomenConsultation config={data.consultation} dark={dark}/>:<span id="contact"><span id="courses"/></span>}<FAQSection/><LandingFooter hiddenSections={hiddenSections}/></main>
 }

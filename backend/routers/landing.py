@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.db import get_pool
+from core.consultation import ConsultationConfig
 from core.deps import require_admin
 from core.rate_limit import check_rate_limit
 from storage.local import storage
@@ -115,6 +116,7 @@ class Section(Strict):
 
 
 class Content(Strict):
+    consultation: ConsultationConfig
     hero: Hero
     stats: list[Stat] = Field(min_length=3, max_length=3)
     teachers: list[Teacher] = Field(max_length=150)

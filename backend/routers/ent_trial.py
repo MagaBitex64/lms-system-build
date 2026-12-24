@@ -10,14 +10,12 @@ from pydantic import BaseModel, Field
 
 from core.access import ensure_course_owner
 from core.db import get_pool
+from core.xlsx import workbook
 from core.exam_lifecycle import lifecycle, timing
 from core.ent_authoring import document_text, parse_tagged, export_document, assemble
 from storage.local import storage, FileValidationError
 from core.ent_review import answer_review, verified_points, saved_subject_scores
 from fastapi.responses import Response
-from io import BytesIO
-from zipfile import ZipFile, ZIP_DEFLATED
-from xml.sax.saxutils import escape
 from core.deps import get_current_user, require_admin, require_student, require_teacher
 from core.ent_rules import (COMBINATIONS, DURATION_SECONDS, RULES_VERSION, SUBJECT_LABELS,
                             blueprint, blueprint_metrics, question_issues, score_question,
@@ -416,25 +414,7 @@ async def exam_results_export(variant_id: int | None = None, user: dict = Depend
     summary = await exam_results_summary(variant_id, user)
     rows = [["Оқушы", "Нұсқа", "Ұпай", "Максимум", "Аяқталған күні"]]
     rows.extend([r["full_name"], r["title"], r["total_score"], r["maximum"], r["submitted_at"]] for r in summary["items"])
-    sheet_rows = []
-    for index, row in enumerate(rows, 1):
-        cells = []
-        for column, value in enumerate(row):
-            cell = chr(65 + column) + str(index)
-            text = escape(str(value if value is not None else ""))
-            cells.append(f'<c r="{cell}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>')
-        sheet_rows.append(f'<row r="{index}">{"".join(cells)}</row>')
-    output = BytesIO()
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    rel = "http://schemas.openxmlformats.org/package/2006/relationships"
-    doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
-        archive.writestr("_rels/.rels", f'<Relationships xmlns="{rel}"><Relationship Id="rId1" Type="{doc}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
-        archive.writestr("xl/workbook.xml", f'<workbook xmlns="{ns}" xmlns:r="{doc}"><sheets><sheet name="UNT" sheetId="1" r:id="rId1"/></sheets></workbook>')
-        archive.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{rel}"><Relationship Id="rId1" Type="{doc}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
-        archive.writestr("xl/worksheets/sheet1.xml", f'<worksheet xmlns="{ns}"><sheetData>{"".join(sheet_rows)}</sheetData></worksheet>')
-    return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="unt-results.xlsx"'})
+    return Response(workbook(rows, "UNT"), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="unt-results.xlsx"'})
 
 
 @router.delete("/admin/variants/{variant_id}")

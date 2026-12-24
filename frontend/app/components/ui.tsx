@@ -353,6 +353,7 @@ export function Modal({
   children,
   closeDisabled = false,
   wide = false,
+  side = false,
 }: {
   open: boolean
   onClose: () => void
@@ -360,6 +361,7 @@ export function Modal({
   children: ReactNode
   closeDisabled?: boolean
   wide?: boolean
+  side?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -402,13 +404,13 @@ export function Modal({
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-foreground/50 p-4 backdrop-blur-sm sm:p-8"
+      className={`fixed inset-0 z-50 flex items-start overflow-y-auto bg-foreground/50 backdrop-blur-sm ${side?"justify-end":"justify-center p-4 sm:p-8"}`}
       onClick={closeDisabled ? undefined : onClose}
     >
       <div
         ref={panel}
         tabIndex={-1}
-        className={`w-full ${wide?'max-w-[1440px]':'max-w-lg'} rounded-2xl border border-border bg-surface shadow-2xl animate-fade-in`}
+        className={`w-full ${side?'max-w-lg min-h-dvh':wide?'max-w-[1440px] rounded-2xl':'max-w-lg rounded-2xl'} border border-border bg-surface shadow-2xl animate-fade-in`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

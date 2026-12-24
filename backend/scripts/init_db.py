@@ -574,7 +574,8 @@ async def main() -> None:
             from scripts.student_result_migrations import STUDENT_RESULT_MIGRATIONS
             from scripts.landing_migrations import LANDING_MIGRATIONS
             from scripts.branch_migrations import BRANCH_MIGRATIONS
-            for migration in PROCTOR_MIGRATIONS + ONBOARDING_MIGRATIONS + ENT_MIGRATIONS + RELEASE_MIGRATIONS + TOPICAL_MIGRATIONS + COURSE_SECTION_MIGRATIONS + SECTION_ACCESS_MIGRATIONS + ENROLLMENT_MIGRATIONS + EXAM_TIMER_MIGRATIONS + ENT_AUDIENCE_MIGRATIONS + STUDENT_RESULT_MIGRATIONS + LANDING_MIGRATIONS + BRANCH_MIGRATIONS:
+            from scripts.consultation_migrations import CONSULTATION_MIGRATIONS
+            for migration in PROCTOR_MIGRATIONS + ONBOARDING_MIGRATIONS + ENT_MIGRATIONS + RELEASE_MIGRATIONS + TOPICAL_MIGRATIONS + COURSE_SECTION_MIGRATIONS + SECTION_ACCESS_MIGRATIONS + ENROLLMENT_MIGRATIONS + EXAM_TIMER_MIGRATIONS + ENT_AUDIENCE_MIGRATIONS + STUDENT_RESULT_MIGRATIONS + LANDING_MIGRATIONS + BRANCH_MIGRATIONS + CONSULTATION_MIGRATIONS:
                 key = hashlib.sha256(migration.encode()).hexdigest()
                 if not await conn.fetchval('SELECT 1 FROM schema_migrations WHERE id=$1', key):
                     await conn.execute(migration)
