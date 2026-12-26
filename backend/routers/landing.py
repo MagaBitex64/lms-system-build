@@ -3,6 +3,7 @@ import asyncio
 import json
 import uuid
 import re
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Annotated, Literal
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.db import get_pool
 from core.consultation import ConsultationConfig
+from core.faq import FAQUpdate, decode_faq, faq_document, public_faq
 from core.deps import require_admin
 from core.rate_limit import check_rate_limit
 from storage.local import storage
@@ -255,7 +257,30 @@ async def public_landing():
     result = current["published"]
     result["teachers"] = [t for t in result["teachers"] if t["published"]]
     result["branches"] = [branch for branch in result["branches"] if branch["published"]]
+    result["faq"] = public_faq(decode_faq(await pool.fetchval("SELECT document FROM landing_faq WHERE singleton")))
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
+
+
+@router.get("/admin/landing/faq")
+async def admin_faq(user: dict = ADMIN):
+    pool = await get_pool()
+    row = await pool.fetchrow("SELECT revision, document FROM landing_faq WHERE singleton")
+    return JSONResponse({"revision": row["revision"], **decode_faq(row["document"])},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.put("/admin/landing/faq")
+async def save_faq(data: FAQUpdate, user: dict = ADMIN):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("SELECT revision, document FROM landing_faq WHERE singleton FOR UPDATE")
+        check_version(row, data.revision)
+        document = faq_document(data, decode_faq(row["document"]), datetime.now(timezone.utc))
+        revision = await conn.fetchval(
+            "UPDATE landing_faq SET document=$1::jsonb, revision=revision+1 WHERE singleton RETURNING revision",
+            json.dumps(document, ensure_ascii=False),
+        )
+    return {"revision": revision, **document}
 
 
 @router.get("/admin/landing")

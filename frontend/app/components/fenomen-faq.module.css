@@ -1,0 +1,155 @@
+.section {
+  --ink: #092536;
+  --accent: #006881;
+  --muted: #486575;
+  --paper: #fff;
+  --line: #dce7ea;
+  --tint: #ecf8fa;
+  --solid: #00657c;
+  --on: #fff;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Fenomen Inter", Inter, Arial, sans-serif;
+  scroll-margin-top: 90px;
+}
+.section[data-theme=dark] {
+  --ink: #f4faff;
+  --accent: #88e0fa;
+  --muted: #aec2cf;
+  --paper: #06131e;
+  --line: #213744;
+  --tint: #103042;
+  --solid: #8ee5fc;
+  --on: #052633;
+}
+.container { width: min(90%, 1260px); margin-inline: auto; container-type: inline-size; }
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 35%) minmax(0, 61%);
+  gap: 4%;
+  align-items: start;
+  padding-block: clamp(60px, 6cqw, 88px);
+}
+.intro { position: sticky; top: 100px; min-width: 0; }
+.intro h2 {
+  margin: 0 0 24px;
+  font-size: 5.26cqw;
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -.065em;
+  overflow-wrap: anywhere;
+}
+.intro h2 span { color: var(--accent); }
+.intro p {
+  margin: 0;
+  max-width: 310px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.48cqw, 20px);
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  min-height: 50px;
+  margin-top: 26px;
+  padding: 0 18px;
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  transition: background .2s, color .2s;
+}
+.cta:hover { background: var(--solid); color: var(--on); }
+.cta svg { flex: none; }
+.cta svg:last-child { margin-left: 6px; }
+.cta:focus-visible, .question:focus-visible { outline: 3px solid #e9ac10; outline-offset: 3px; }
+.row { border-bottom: 1px solid var(--line); }
+.row:first-child { border-top: 1px solid var(--line); }
+.row h3 { margin: 0; }
+.question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  min-height: 44px;
+  padding: 17px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+  font-size: clamp(17px, 1.66cqw, 22px);
+  font-weight: 700;
+  line-height: 1.36;
+  letter-spacing: -.03em;
+  overflow-wrap: anywhere;
+  transition: color .2s;
+}
+.question:hover, .question[aria-expanded=true] { color: var(--accent); }
+.plus {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  transition: transform .32s, background .32s, color .32s, border-color .32s;
+}
+.plus::before, .plus::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+.plus::after { transform: translate(-50%, -50%) rotate(90deg); transition: transform .3s; }
+.question:hover .plus { background: var(--tint); }
+.question[aria-expanded=true] .plus {
+  transform: rotate(180deg);
+  border-color: transparent;
+  background: var(--solid);
+  color: var(--on);
+}
+.question[aria-expanded=true] .plus::after { transform: translate(-50%, -50%) rotate(0); }
+.answer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows .32s ease, opacity .25s;
+}
+.answer[aria-hidden=false] { grid-template-rows: 1fr; opacity: 1; }
+.answer > div { min-height: 0; overflow: hidden; }
+.answer p {
+  margin: 0;
+  padding: 0 8% 23px 0;
+  color: var(--muted);
+  font-size: clamp(15px, 1.35cqw, 18px);
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 790px) {
+  .layout { display: block; padding-block: 34px; }
+  .intro { position: static; margin-bottom: 28px; }
+  .intro h2 { margin-bottom: 14px; font-size: clamp(34px, 8.6cqw, 52px); }
+  .intro h2 br { display: none; }
+  .intro p { max-width: none; font-size: 15px; }
+  .cta { margin-top: 16px; min-height: 44px; font-size: 14px; }
+  .question { padding: 15px 0; gap: 12px; font-size: 16px; }
+  .plus { width: 30px; height: 30px; }
+  .answer p { padding: 0 3% 18px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta, .question, .plus, .plus::after, .answer { transition: none; }
+}

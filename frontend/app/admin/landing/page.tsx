@@ -14,6 +14,7 @@ import { Button, Card, Input, Modal } from '../../components/ui'
 import GraduateEditor from './GraduateEditor'
 import BranchEditor from './BranchEditor'
 import ConsultationSettings from './ConsultationSettings'
+import FAQEditor from './FAQEditor'
 import LeadInbox from '../leads/LeadInbox'
 import FenomenConsultation from '../../components/FenomenConsultation'
 import FenomenBranch from '../../components/FenomenBranch'
@@ -30,6 +31,7 @@ export default function LandingAdmin(){
  const [results,setResults]=useState<Graduate[]>([])
  const [revision,setRevision]=useState(0)
  const [tab,setTab]=useState<string>('hero')
+ const [faqOpened,setFaqOpened]=useState(false)
  const [editing,setEditing]=useState<TeacherProfile|null>(null)
  const [photos,setPhotos]=useState<Record<string,string>>({})
  const [search,setSearch]=useState('')
@@ -41,7 +43,15 @@ export default function LandingAdmin(){
  const [mobile,setMobile]=useState(false)
  const [dark,setDark]=useState(false)
  const [confirm,setConfirm]=useState<'publish'|'discard'|number|null>(null)
- useEffect(()=>{const tab=new URLSearchParams(window.location.search).get('tab');if(tab==='leads'||tab==='results')setTab(tab)},[])
+ useEffect(()=>{
+  const initialTab=new URLSearchParams(window.location.search).get('tab')
+  if(initialTab!=='leads'&&initialTab!=='results'&&initialTab!=='faq')return
+  const frame=requestAnimationFrame(()=>{
+   setTab(initialTab)
+   if(initialTab==='faq')setFaqOpened(true)
+  })
+  return()=>cancelAnimationFrame(frame)
+ },[])
  useEffect(()=>{if(data&&!draft){setDraft(data.draft);setResults(data.results);setRevision(data.revision)}},[data,draft])
  useEffect(()=>{
    const controller=new AbortController(), urls:string[]=[]
@@ -67,17 +77,18 @@ export default function LandingAdmin(){
  return <div className="space-y-5">
   <header className="flex flex-wrap justify-between items-start gap-3"><div><h1 className="text-3xl font-bold">Лендинг</h1><p className="text-muted">Басты беттің мазмұнын басқару</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={save}>Жобаны сақтау</Button><Button variant="secondary" onClick={()=>setPreview(true)}>Алдын ала қарау</Button><Button disabled={busy} onClick={()=>setConfirm('publish')}>Жариялау</Button><Button variant="secondary" disabled={busy} onClick={()=>setConfirm('discard')}>Өзгерістерді қайтару</Button></div></header>
   {dirty&&<p className="text-amber-700">Сақталмаған өзгерістер бар.</p>}{message&&<p role="status" className="text-success">{message}</p>}{failure&&<p role="alert" className="text-danger">{failure}</p>}
-  <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]"><Card className="p-3 flex lg:flex-col gap-1 overflow-x-auto h-fit">{tabs.map(([key,label])=><button type="button" key={key} className={'rounded-lg text-left px-3 py-2 whitespace-nowrap '+(tab===key?'bg-primary-soft text-primary font-bold':'hover:bg-surface-muted')} onClick={()=>setTab(key)}>{label}</button>)}</Card>
+  <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]"><Card className="p-3 flex lg:flex-col gap-1 overflow-x-auto h-fit">{tabs.map(([key,label])=><button type="button" key={key} className={'rounded-lg text-left px-3 py-2 whitespace-nowrap '+(tab===key?'bg-primary-soft text-primary font-bold':'hover:bg-surface-muted')} onClick={()=>{setTab(key);if(key==='faq')setFaqOpened(true)}}>{label}</button>)}</Card>
     <Card className="p-5 min-w-0">
       {tab==='hero'&&<div className="space-y-3"><h2 className="text-xl font-bold">Басты экран</h2>{([['title','Тақырып'],['second','Түсті тақырып'],['description','Сипаттама'],['trial_label','Тегін оқу батырмасы'],['courses_label','Курстар батырмасы']] as const).map(([k,label])=><label className="block" key={k}>{label}<Input value={draft.hero[k]} onChange={e=>setDraft({...draft,hero:{...draft.hero,[k]:e.target.value}})}/></label>)}<h3 className="font-bold">Телефон карточкалары</h3>{draft.hero.features.map((f,i)=><div key={i} className="grid grid-cols-2 gap-2"><Input aria-label={'Карточка '+(i+1)+' тақырыбы'} value={f[0]} onChange={e=>setDraft({...draft,hero:{...draft.hero,features:draft.hero.features.map((x,j)=>j===i?[e.target.value,x[1]]:x)}})}/><Input aria-label={'Карточка '+(i+1)+' мәтіні'} value={f[1]} onChange={e=>setDraft({...draft,hero:{...draft.hero,features:draft.hero.features.map((x,j)=>j===i?[x[0],e.target.value]:x)}})}/></div>)}</div>}
       {tab==='stats'&&<div className="space-y-4"><h2 className="text-xl font-bold">Статистика</h2>{draft.stats.map((row,i)=><div className="flex flex-wrap items-center gap-2 border-b border-border pb-3" key={i}><Input aria-label="Мән" type="number" value={row.value} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,value:Number(e.target.value)}:r)})}/><Input aria-label="Жұрнақ" value={row.suffix} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,suffix:e.target.value}:r)})}/><Input aria-label="Атауы" value={row.label} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,label:e.target.value}:r)})}/><label><input type="checkbox" checked={row.published} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,published:e.target.checked}:r)})}/> Көрсету</label><Button variant="secondary" onClick={()=>setDraft({...draft,stats:move(draft.stats,i,-1)})}>↑</Button><Button variant="secondary" onClick={()=>setDraft({...draft,stats:move(draft.stats,i,1)})}>↓</Button></div>)}</div>}
       {tab==='leads'&&<LeadInbox/>}
+      <div hidden={tab!=='faq'}>{faqOpened?<FAQEditor whatsapp={data.published.consultation.whatsapp}/>:null}</div>
       {tab==='consultation'&&<ConsultationSettings value={draft.consultation} onChange={consultation=>setDraft({...draft,consultation})}/>}
       {tab==='branches'&&<BranchEditor rows={draft.branches} onChange={branches=>setDraft({...draft,branches})} photos={photos}/>}
       {tab==='results'&&<GraduateEditor rows={results} onChange={setResults} photos={photos}/>}
       {tab==='teachers'&&<div className="space-y-4"><div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-bold">Мұғалімдер</h2><Button onClick={()=>setEditing(newTeacher())}>+ Мұғалім қосу</Button></div><div className="flex gap-2"><Input placeholder="Аты бойынша іздеу" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Пән" value={subject} onChange={e=>setSubject(e.target.value)} className="border border-border rounded-lg p-2"><option value="">Барлығы</option>{[...new Set(draft.teachers.flatMap(t=>t.subjects.split(',').map(s=>s.trim()).filter(Boolean)))].map(s=><option key={s}>{s}</option>)}</select></div>{draft.teachers.filter(t=>t.full_name.toLowerCase().includes(search.toLowerCase())&&(!subject||t.subjects.split(',').map(s=>s.trim()).includes(subject))).map(t=><div key={t.id} className="flex flex-wrap gap-3 items-center border-b border-border pb-3">{photo(t)&&<img className="w-14 h-16 object-cover rounded-lg" src={photo(t)} alt=""/>}<div className="flex-1 min-w-40"><b>{t.full_name}</b><p className="text-sm text-muted">{t.subjects} {t.years!==null&&' · '+t.years+' жыл'} · {t.published?'Жарияланады':'Жасырын'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" onClick={()=>setDraft({...draft,teachers:move(draft.teachers,draft.teachers.indexOf(t),-1)})}>↑</Button><Button variant="secondary" size="sm" onClick={()=>setDraft({...draft,teachers:move(draft.teachers,draft.teachers.indexOf(t),1)})}>↓</Button><Button variant="secondary" size="sm" onClick={()=>setEditing(t)}>Өңдеу</Button><Button variant="secondary" size="sm" onClick={()=>updateTeacher({...t,published:!t.published})}>{t.published?'Жасыру':'Жариялау'}</Button><Button variant="secondary" size="sm" onClick={()=>{if(window.confirm(t.full_name+' — жою керек пе?'))setDraft({...draft,teachers:draft.teachers.filter(r=>r.id!==t.id)})}}>Жою</Button></div></div>)}</div>}
       {tab==='sections'&&<div className="space-y-3"><h2 className="text-xl font-bold">Бөлімдер</h2>{draft.sections.map((s,i)=><div key={s.key} className="flex flex-wrap gap-2 items-center"><b className="flex-1">{sectionLabels[s.key]}</b><label><input type="checkbox" checked={s.published} onChange={e=>setDraft({...draft,sections:draft.sections.map((r,j)=>j===i?{...r,published:e.target.checked}:r)})}/> Көрсету</label><Button variant="secondary" onClick={()=>setDraft({...draft,sections:move(draft.sections,i,-1)})}>↑</Button><Button variant="secondary" onClick={()=>setDraft({...draft,sections:move(draft.sections,i,1)})}>↓</Button></div>)}</div>}
-      {['courses','reviews','faq','contact'].includes(tab)&&<div className="p-6"><h2 className="text-xl font-bold">{tabs.find(x=>x[0]===tab)?.[1]}</h2><p className="text-muted mt-3">Әзірленуде</p><p className="mt-2">Бұл бөлім кейін қосылады.</p></div>}
+      {['courses','reviews','contact'].includes(tab)&&<div className="p-6"><h2 className="text-xl font-bold">{tabs.find(x=>x[0]===tab)?.[1]}</h2><p className="text-muted mt-3">Әзірленуде</p><p className="mt-2">Бұл бөлім кейін қосылады.</p></div>}
     </Card>
   </div>
   <Card className="p-5"><h2 className="font-bold mb-3">Жариялау тарихы</h2>{(data.history??[]).map(h=><div key={h.id} className="flex flex-wrap justify-between items-center gap-3 border-t border-border py-2"><span>{new Date(h.created_at).toLocaleString()} · {h.actor_name} · {h.changed_sections.join(', ')}</span><Button variant="secondary" size="sm" onClick={()=>setConfirm(h.id)}>Алдыңғы нұсқаға қайту</Button></div>)}</Card>
