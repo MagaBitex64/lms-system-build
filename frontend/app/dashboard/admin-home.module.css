@@ -109,3 +109,13 @@
   .record time { flex:1 0 100%; }
 }
 @media(prefers-reduced-motion:reduce) { .overview * { animation:none!important; transition:none!important; } }
+@media(max-width:720px) {
+  .record { display:grid; grid-template-columns:auto minmax(0,1fr) auto; }
+  .recordMain { grid-column:2; }
+  .record .pill,.record time { grid-column:3; }
+  .record .format { grid-column:2; grid-row:2; }
+  .record:has(.pill) time { grid-row:2; }
+  .record time { margin:0; white-space:normal; }
+  .record:not(:has(.pill)) time { max-width:87px; }
+  .record > svg:last-child { display:none; }
+}
