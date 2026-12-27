@@ -184,6 +184,16 @@ def public_lead(row) -> dict:
 @router.post("")
 async def create_lead(data: LeadCreateIn, request: Request):
     await check_rate_limit('lead:'+client_key(request), 20, 60)
+    return await insert_lead(data)
+
+
+@admin_router.post("")
+async def create_admin_lead(data: LeadCreateIn, user: dict = Depends(require_admin)):
+    await check_rate_limit('admin-lead:'+str(user['id']), 20, 60)
+    return await insert_lead(data)
+
+
+async def insert_lead(data: LeadCreateIn):
     pool = await get_pool()
     row = await pool.fetchrow(
         """

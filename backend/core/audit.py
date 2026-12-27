@@ -41,6 +41,7 @@ IMPORTANT_ACTIONS = {
     "remove_student_from_group": AuditAction("group.student_remove", "group", "Оқушы топтан шығарылды"),
     "add_group_to_course": AuditAction("course.group_add", "course", "Топ курсқа қосылды"),
     "remove_group_from_course": AuditAction("course.group_remove", "course", "Топ курстан шығарылды"),
+    "create_admin_lead": AuditAction("lead.create", "lead", "Кеңес өтінімі қосылды"),
     "update_lead_status": AuditAction("lead.status", "lead", "Кеңес өтінімінің мәртебесі өзгертілді"),
     "create_course": AuditAction("course.create", "course", "Курс құрылды"),
     "update_course": AuditAction("course.update", "course", "Курс өзгертілді"),

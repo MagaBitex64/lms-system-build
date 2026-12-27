@@ -1,7 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import useSWR from 'swr'
+import { useRouter, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
+import { StudentCreate, TemporaryPassword } from './student-create'
 import { BookOpen, Check, ChevronDown, GraduationCap, Pencil, PlusCircle, Search, Trash2, UserMinus, Users, UserPlus, X, ClipboardList } from 'lucide-react'
 import { useI18n } from '@/lib/i18n'
 import { api, fetcher } from '@/lib/api'
@@ -55,8 +58,52 @@ type TeacherDetail = User & {
 type Tab = 'students' | 'teachers' | 'groups'
 
 export default function AdminDashboard() {
+  return <Suspense fallback={<Spinner />}><AdminDirectory /></Suspense>
+}
+
+function AdminDirectory() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const tab = params.get('tab')
+  const studentId = Number(params.get('student'))
+  const [dismissedId, setDismissedId] = useState<number>()
+  const closeStudent = () => { setDismissedId(studentId); router.replace('/admin', { scroll: false }) }
+  if (studentId && studentId !== dismissedId) return <StudentProfile id={studentId} close={closeStudent} />
+  return <DirectoryTabs key={params.toString()} initial={tab === 'teachers' || tab === 'groups' ? tab : 'students'}
+    teacherId={Number(params.get('person')) || null} />
+}
+
+type StudentProfileData = {
+  full_name: string
+  email: string
+  groups: { id: number; title: string }[]
+  courses: { course_id: number; course_title: string; progress: number }[]
+}
+
+function StudentProfile({ id, close }: { id: number; close: () => void }) {
+  const profile = useSWR<StudentProfileData>('/admin/students/' + id, fetcher)
+  return <div className="space-y-4">
+    <Button variant="secondary" onClick={close}>Оқушылар тізіміне оралу</Button>
+    <Card className="p-5 space-y-3">
+      {profile.error ? <div role="alert">Деректерді жүктеу мүмкін болмады. <Button onClick={() => profile.mutate()}>Қайталап көру</Button></div>
+        : !profile.data ? <Spinner /> : <>
+          <h1 className="text-xl font-bold break-words">{profile.data.full_name}</h1>
+          <p className="break-all text-muted">{profile.data.email}</p>
+          {!!profile.data.groups.length && <p>{profile.data.groups.map(group => group.title).join(', ')}</p>}
+          <h2 className="font-semibold">Курстар</h2>
+          {profile.data.courses.length ? <ul>{profile.data.courses.map(course => <li key={course.course_id} className="py-2 border-t border-border">
+            <Link className="text-primary" href={'/courses/' + course.course_id}>{course.course_title}</Link> · {course.progress}%
+          </li>)}</ul> : <p>Курс тағайындалмаған.</p>}
+        </>}
+    </Card>
+  </div>
+}
+
+function DirectoryTabs({ initial, teacherId }: { initial: Tab; teacherId: number | null }) {
   const { t } = useI18n()
-  const [tab, setTab] = useState<Tab>('students')
+  const router = useRouter()
+  const tab = initial
+  const setTab = (next: Tab) => router.replace(next === 'students' ? '/admin' : '/admin?tab=' + next, { scroll: false })
 
   return (
     <div className={styles.page}>
@@ -81,7 +128,7 @@ export default function AdminDashboard() {
       </div>
 
       {tab === 'students' && <StudentsTab />}
-      {tab === 'teachers' && <TeachersTab />}
+      {tab === 'teachers' && <TeachersTab initialId={teacherId} />}
       {tab === 'groups' && <GroupsTab />}
     </div>
   )
@@ -105,11 +152,8 @@ async function loadStudentDirectory() {
 function StudentsTab() {
   const { t } = useI18n()
   const [createOpen, setCreateOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState('')
-  const [temporaryPassword, setTemporaryPassword] = useState('')
   const [query, setQuery] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const [groupFilter, setGroupFilter] = useState('')
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
   const { data, isLoading, error: loadError, mutate } = useSWR('admin-student-directory', loadStudentDirectory)
@@ -117,48 +161,18 @@ function StudentsTab() {
   const visibleGroups = sections.filter(group => !groupFilter || group.id === groupFilter).map(group => ({ ...group, matches: filterUsers(group.students, query) }))
     .filter(group => query.trim() ? group.matches.length > 0 : group.id !== 'unassigned' || group.students.length > 0 || groupFilter === 'unassigned')
 
-  async function createUser(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (creating) return
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    setCreating(true)
-    setError(null)
-    try {
-      const created = await api<{temporary_password: string}>('/admin/users', {
-        body: {
-          full_name: String(form.get('full_name') ?? ''),
-          email: String(form.get('email') ?? ''),
-          role: 'student',
-        },
-      })
-      formElement.reset()
-      setTemporaryPassword(created.temporary_password)
-      setNotice('Оқушы қосылды')
-      await mutate()
-    } catch (err) {
-      setError((err as Error).message || t('errorOccurred'))
-    } finally {
-      setCreating(false)
-    }
-  }
-
   return (
     <div className="space-y-4">
       {notice && <p role="status" className="text-sm text-success-foreground">{notice}</p>}
       <div className={styles.studentToolbar}>
         <div className={styles.search}><Search size={17} /><Input aria-label="Оқушыны іздеу" placeholder="Оқушыны іздеу..." value={query} onChange={event => { setQuery(event.target.value); setOpenGroups({}) }} /></div>
         <Select aria-label="Топ бойынша" value={groupFilter} onChange={event => setGroupFilter(event.target.value)}><option value="">Топ бойынша</option>{(data?.groups ?? []).map(group => <option key={group.id} value={group.id}>{studentGroupLabel(group)}</option>)}<option value="unassigned">Топқа тіркелмеген оқушылар</option></Select>
-        <Button onClick={() => { setCreateOpen(true); setError(null) }}><UserPlus size={16} />{t('createStudent')}</Button>
+        <Button onClick={() => setCreateOpen(true)}><UserPlus size={16} />{t('createStudent')}</Button>
       </div>
-      <Modal open={createOpen} onClose={() => { setCreateOpen(false); setTemporaryPassword('') }} title={t('createStudent')} closeDisabled={creating}>
-        <>{temporaryPassword ? <TemporaryPassword value={temporaryPassword} /> : <form onSubmit={createUser} autoComplete="off" className="space-y-4">
-          <Field label={t('fullName')}><Input name="full_name" required minLength={2} /></Field>
-          <Field label={t('email')}><Input name="email" type="email" autoComplete="off" required /></Field>
-          {error && <ErrorState message={error} />}
-          <Button type="submit" disabled={creating} className="w-full"><UserPlus size={16} />{creating ? 'Қосылуда…' : 'Оқушыны қосу'}</Button>
-        </form>}</>
-      </Modal>
+      {createOpen && <StudentCreate close={() => setCreateOpen(false)} created={() => {
+        setNotice('Оқушы қосылды')
+        void mutate()
+      }} />}
 
       {isLoading ? <Spinner /> : loadError ? <ErrorState message={t('errorOccurred')} /> : !visibleGroups.length ? <EmptyState icon={<Users size={22} />} title={query.trim() || groupFilter ? t('noResults') : t('noData')} /> : <div className={styles.groupedStudents}>
         {visibleGroups.map((group, index) => {
@@ -181,7 +195,7 @@ function StudentsTab() {
   )
 }
 
-function TeachersTab() {
+function TeachersTab({ initialId }: { initialId: number | null }) {
   const { t } = useI18n()
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -191,7 +205,7 @@ function TeachersTab() {
   const [removingGroup, setRemovingGroup] = useState(false)
   const [removeError, setRemoveError] = useState('')
   const [query, setQuery] = useState('')
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [selectedId, setSelectedId] = useState<number | null>(initialId)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   useEffect(() => { setPage(1) }, [query])
@@ -785,9 +799,4 @@ function Pagination({ page, total, perPage, onPage }: { page: number; total: num
     <span className="text-sm">{page} / {pages} · {total}</span>
     <Button variant="secondary" disabled={page >= pages} onClick={() => onPage(page + 1)}>Келесі</Button>
   </div>
-}
-
-function TemporaryPassword({value}: {value: string}) {
-  const [copied, setCopied] = useState(false)
-  return <div className="space-y-4"><p>Аккаунт құрылды. Бұл уақытша құпиясөз тек осы терезеде көрсетіледі. Алғашқы кіргенде оны ауыстыру қажет.</p><code className="block break-all rounded-lg bg-surface-muted p-4">{value}</code><Button onClick={async () => { await navigator.clipboard.writeText(value); setCopied(true) }}>Құпиясөзді көшіру</Button>{copied && <p role="status">Көшірілді</p>}</div>
 }

@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import useSWR from 'swr'
+import { useSearchParams } from 'next/navigation'
 import { api, fetcher, getToken } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { apiBase, sectionLabels, teacherPhoto, type LandingContent, type LandingState, type TeacherProfile, type Graduate } from '@/lib/landing'
@@ -24,14 +25,21 @@ const tabs=[['hero','Басты экран'],['stats','Статистика'],['
 const newTeacher=():TeacherProfile=>({id:crypto.randomUUID(),full_name:'',display_name:'',subjects:'',years:null,qualification:'',education:'',achievements:'',method:'',founder:false,published:false,photo:null,crop_x:50,crop_y:35,zoom:100})
 function move<T>(rows:T[],i:number,d:number){const next=[...rows];if(i+d>=0&&i+d<rows.length)[next[i],next[i+d]]=[next[i+d],next[i]];return next}
 
-export default function LandingAdmin(){
+export default function LandingAdmin() {
+ return <Suspense fallback={<p>Жүктелуде…</p>}><LandingAdminContent /></Suspense>
+}
+function LandingAdminContent(){
+ const requestedTab=useSearchParams().get('tab')
  const {user}=useAuth()
  const {data,error,mutate}=useSWR<LandingState>(user?.role==='admin'?endpoint:null,fetcher,{revalidateOnFocus:false})
  const [draft,setDraft]=useState<LandingContent|null>(null)
  const [results,setResults]=useState<Graduate[]>([])
  const [revision,setRevision]=useState(0)
- const [tab,setTab]=useState<string>('hero')
- const [faqOpened,setFaqOpened]=useState(false)
+ const [selection,selectTab]=useState<{location:string|null;tab:string}>({location:null,tab:'hero'})
+ const linkedTab=requestedTab==='leads'||requestedTab==='results'||requestedTab==='faq'?requestedTab:'hero'
+ const tab=selection.location===requestedTab?selection.tab:linkedTab
+ const setTab=(tab:string)=>selectTab({location:requestedTab,tab})
+ const [faqOpened,setFaqOpened]=useState(requestedTab==='faq')
  const [editing,setEditing]=useState<TeacherProfile|null>(null)
  const [photos,setPhotos]=useState<Record<string,string>>({})
  const [search,setSearch]=useState('')
@@ -43,15 +51,6 @@ export default function LandingAdmin(){
  const [mobile,setMobile]=useState(false)
  const [dark,setDark]=useState(false)
  const [confirm,setConfirm]=useState<'publish'|'discard'|number|null>(null)
- useEffect(()=>{
-  const initialTab=new URLSearchParams(window.location.search).get('tab')
-  if(initialTab!=='leads'&&initialTab!=='results'&&initialTab!=='faq')return
-  const frame=requestAnimationFrame(()=>{
-   setTab(initialTab)
-   if(initialTab==='faq')setFaqOpened(true)
-  })
-  return()=>cancelAnimationFrame(frame)
- },[])
  useEffect(()=>{if(data&&!draft){setDraft(data.draft);setResults(data.results);setRevision(data.revision)}},[data,draft])
  useEffect(()=>{
    const controller=new AbortController(), urls:string[]=[]
@@ -82,7 +81,7 @@ export default function LandingAdmin(){
       {tab==='hero'&&<div className="space-y-3"><h2 className="text-xl font-bold">Басты экран</h2>{([['title','Тақырып'],['second','Түсті тақырып'],['description','Сипаттама'],['trial_label','Тегін оқу батырмасы'],['courses_label','Курстар батырмасы']] as const).map(([k,label])=><label className="block" key={k}>{label}<Input value={draft.hero[k]} onChange={e=>setDraft({...draft,hero:{...draft.hero,[k]:e.target.value}})}/></label>)}<h3 className="font-bold">Телефон карточкалары</h3>{draft.hero.features.map((f,i)=><div key={i} className="grid grid-cols-2 gap-2"><Input aria-label={'Карточка '+(i+1)+' тақырыбы'} value={f[0]} onChange={e=>setDraft({...draft,hero:{...draft.hero,features:draft.hero.features.map((x,j)=>j===i?[e.target.value,x[1]]:x)}})}/><Input aria-label={'Карточка '+(i+1)+' мәтіні'} value={f[1]} onChange={e=>setDraft({...draft,hero:{...draft.hero,features:draft.hero.features.map((x,j)=>j===i?[x[0],e.target.value]:x)}})}/></div>)}</div>}
       {tab==='stats'&&<div className="space-y-4"><h2 className="text-xl font-bold">Статистика</h2>{draft.stats.map((row,i)=><div className="flex flex-wrap items-center gap-2 border-b border-border pb-3" key={i}><Input aria-label="Мән" type="number" value={row.value} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,value:Number(e.target.value)}:r)})}/><Input aria-label="Жұрнақ" value={row.suffix} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,suffix:e.target.value}:r)})}/><Input aria-label="Атауы" value={row.label} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,label:e.target.value}:r)})}/><label><input type="checkbox" checked={row.published} onChange={e=>setDraft({...draft,stats:draft.stats.map((r,j)=>j===i?{...r,published:e.target.checked}:r)})}/> Көрсету</label><Button variant="secondary" onClick={()=>setDraft({...draft,stats:move(draft.stats,i,-1)})}>↑</Button><Button variant="secondary" onClick={()=>setDraft({...draft,stats:move(draft.stats,i,1)})}>↓</Button></div>)}</div>}
       {tab==='leads'&&<LeadInbox/>}
-      <div hidden={tab!=='faq'}>{faqOpened?<FAQEditor whatsapp={data.published.consultation.whatsapp}/>:null}</div>
+      <div hidden={tab!=='faq'}>{tab==='faq'||faqOpened?<FAQEditor whatsapp={data.published.consultation.whatsapp}/>:null}</div>
       {tab==='consultation'&&<ConsultationSettings value={draft.consultation} onChange={consultation=>setDraft({...draft,consultation})}/>}
       {tab==='branches'&&<BranchEditor rows={draft.branches} onChange={branches=>setDraft({...draft,branches})} photos={photos}/>}
       {tab==='results'&&<GraduateEditor rows={results} onChange={setResults} photos={photos}/>}

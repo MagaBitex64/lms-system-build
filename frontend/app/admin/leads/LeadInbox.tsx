@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import useSWR from 'swr'
+import { Suspense, useEffect, useState } from 'react'
+import useSWR, { useSWRConfig } from 'swr'
+import { useSearchParams } from 'next/navigation'
+import { overviewApi } from '@/lib/admin-overview'
 import { api, fetcher, getToken } from '@/lib/api'
 import { audienceLabels, formatLabels, utmFields } from '@/lib/consultation'
 import { Badge, Button, Card, Input, Modal, Select } from '../../components/ui'
@@ -19,13 +21,21 @@ const endpoint='/admin/leads'
 const rate=(done:number,started:number)=>started?`${(100*done/started).toFixed(1)}%`:'0%'
 const dropdowns=[['status','Мәртебе',statuses],['audience','Санат',audienceLabels],['study_format','Оқу форматы',formatLabels],['source','Дереккөз',paths]] as const
 
-export default function LeadInbox(){
+export default function LeadInbox() {
+  return <Suspense fallback={<p>Жүктелуде…</p>}><LinkedInbox /></Suspense>
+}
+function LinkedInbox() {
+  const selected = Number(useSearchParams().get('lead')) || null
+  return <Inbox key={selected} initialLead={selected} />
+}
+function Inbox({initialLead}:{initialLead:number|null}){
+  const {mutate: refreshOverview}=useSWRConfig()
   const [filters,setFilters]=useState({q:'',status:'',audience:'',study_format:'',source:'',start:'',end:'',ascending:false,page:1})
   const [query,setQuery]=useState('')
   const [period,setPeriod]=useState('7')
   const [customStart,setCustomStart]=useState('')
   const [customEnd,setCustomEnd]=useState('')
-  const [selected,setSelected]=useState<number|null>(null)
+  const [selected,setSelected]=useState<number|null>(initialLead)
   const [notice,setNotice]=useState('')
   const [failure,setFailure]=useState('')
   const [busy,setBusy]=useState(false)
@@ -50,7 +60,7 @@ export default function LeadInbox(){
     setBusy(true);setFailure('')
     try{
       await api(endpoint+'/'+selected,{method:'PATCH',body:{status,manager_comment,assign_self}})
-      await Promise.all([mutate(),details.mutate(),analytics.mutate()])
+      await Promise.all([mutate(),details.mutate(),analytics.mutate(),refreshOverview(overviewApi+'leads')])
       setNotice('Сақталды.')
     }catch(e){setFailure(e instanceof Error?e.message:'Сақтау мүмкін болмады.')}
     finally{setBusy(false)}

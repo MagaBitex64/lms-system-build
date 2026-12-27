@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
-  LayoutDashboard,
   BookOpen,
   GraduationCap,
   Users,
@@ -13,18 +12,15 @@ import {
   Menu,
   LogOut,
   ClipboardList,
-  History,
   X,
   Home,
-  Settings,
-  BarChart3,
   Trophy,
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { useI18n, type TKey } from '@/lib/i18n'
 import { Spinner, cx } from './ui'
 import ProfileMenu from './profile-menu'
-import adminHomeStyles from '../dashboard/admin-home.module.css'
+import { AdminOverviewShell } from './admin-overview-shell'
 
 const PUBLIC_ROUTES = ['/', '/login', '/forgot-password', '/reset-password']
 
@@ -88,26 +84,15 @@ function AuthedShell({ children }: { children: ReactNode }) {
     nav.push({ href: '/top', label: 'top', icon: <Trophy size={20} /> })
   }
   
-  if (user.role === 'admin') {
-    nav.push({ href: '/teacher', label: 'myCourses', icon: <GraduationCap size={20} /> })
-    nav.push({ href: '/courses', label: 'catalog', icon: <BookOpen size={20} /> })
-    nav.push({ href: '/top', label: 'top', icon: <Trophy size={20} /> })
-    nav.push({ href: '/ent-trial', label: 'entTrial', icon: <ClipboardList size={20} /> })
-    nav.push({ href: '/admin', label: 'adminPanel', icon: <Users size={20} /> })
-    nav.push({ href: '/admin/landing', label: 'landingEditor', icon: <Trophy size={20} /> })
-    nav.push({ href: '/admin/leads', label: 'leadRequests', icon: <ClipboardList size={20} /> })
-    nav.push({ href: '/admin/audit-logs', label: 'auditLog', icon: <History size={20} /> })
-  }
-
-  const isAdminHome = user.role === 'admin' && pathname === '/dashboard'
+  if (user.role === 'admin') return <AdminOverviewShell user={user} logout={logout}>{children}</AdminOverviewShell>
 
   // Sidebar component
   const sidebar = (
-    <div className={cx('flex h-full flex-col bg-sidebar text-sidebar-foreground', isAdminHome && adminHomeStyles.sidebar)}>
+    <div className={cx('flex h-full flex-col bg-sidebar text-sidebar-foreground')}>
       {/* Logo section */}
       <Link
         href="/dashboard"
-        className={cx('flex items-center gap-3 px-6 py-6 border-b border-sidebar-border', isAdminHome && adminHomeStyles.brand)}
+        className={cx('flex items-center gap-3 px-6 py-6 border-b border-sidebar-border')}
         onClick={() => setMenuOpen(false)}
       >
         <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft flex-shrink-0 overflow-hidden">
@@ -127,20 +112,17 @@ function AuthedShell({ children }: { children: ReactNode }) {
       </Link>
 
       {/* Navigation */}
-      <nav className={cx('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-4 py-4', isAdminHome && adminHomeStyles.navigation)} aria-label="Негізгі навигация">
+      <nav className={cx('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-4 py-4')} aria-label="Негізгі навигация">
         <p className="px-4 pb-2 text-xs font-semibold tracking-wider text-sidebar-muted">ОҚУ</p>
         {nav.map((n) => {
           const active = pathname === n.href || (n.href !== '/admin' && pathname.startsWith(n.href + '/'))
           return (
-            <Fragment key={n.href}>
-            {n.href === '/admin' && <p className="px-4 pb-2 pt-5 text-xs font-semibold tracking-wider text-sidebar-muted">БАСҚАРУ</p>}
             <Link
               href={n.href}
               onClick={() => setMenuOpen(false)}
               aria-current={active ? 'page' : undefined}
               className={cx(
                 'flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-                isAdminHome && adminHomeStyles.navLink,
                 active
                   ? 'bg-primary-soft text-primary-hover'
                   : 'text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground',
@@ -149,13 +131,12 @@ function AuthedShell({ children }: { children: ReactNode }) {
               <span className={cx('flex-shrink-0', active && 'text-primary')}>{n.icon}</span>
               <span>{t(n.label)}</span>
             </Link>
-            </Fragment>
           )
         })}
       </nav>
 
       {/* Profile & Logout */}
-      <div className={cx('border-t border-sidebar-border p-4', isAdminHome && adminHomeStyles.logout)}>
+      <div className={cx('border-t border-sidebar-border p-4')}>
         <button
           onClick={() => {
             setMenuOpen(false)
@@ -171,7 +152,7 @@ function AuthedShell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <div className={cx('platform-ui min-h-screen bg-background', user.role === 'admin' && 'admin-ui', isAdminHome && adminHomeStyles.shell)}>
+    <div className={cx('platform-ui min-h-screen bg-background')}>
       {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-sidebar-border lg:block bg-sidebar">
         {sidebar}
@@ -200,8 +181,8 @@ function AuthedShell({ children }: { children: ReactNode }) {
       {/* Main content wrapper */}
       <div className="lg:ml-64">
         {/* Top Bar */}
-        <header className={cx('sticky top-0 z-20 border-b border-border bg-surface', isAdminHome && adminHomeStyles.topbar)}>
-          <div className={cx('flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 py-4', isAdminHome && adminHomeStyles.toolbar)}>
+        <header className={cx('sticky top-0 z-20 border-b border-border bg-surface')}>
+          <div className={cx('flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 py-4')}>
             {/* Left: Menu button + Search */}
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <button
@@ -214,7 +195,7 @@ function AuthedShell({ children }: { children: ReactNode }) {
 
               {/* Search */}
               <form
-                className={cx('hidden sm:flex flex-1 max-w-md items-center', isAdminHome && adminHomeStyles.search)}
+                className={cx('hidden sm:flex flex-1 max-w-md items-center')}
                 onSubmit={onSearchSubmit}
                 role="search"
               >
@@ -234,21 +215,21 @@ function AuthedShell({ children }: { children: ReactNode }) {
                     onChange={(e) => setQ(e.target.value)}
                     placeholder={t('searchPlaceholder')}
                     aria-label={t('searchPlaceholder')}
-                    className={cx('w-full h-10 pl-10 pr-4 rounded-lg border border-border bg-surface-muted text-foreground placeholder:text-muted/60 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary', isAdminHome && adminHomeStyles.searchInput)}
+                    className={cx('w-full h-10 pl-10 pr-4 rounded-lg border border-border bg-surface-muted text-foreground placeholder:text-muted/60 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary')}
                   />
                 </div>
               </form>
             </div>
 
             {/* Right: Profile */}
-            <div className={cx('flex items-center justify-end', isAdminHome && adminHomeStyles.profile)}>
+            <div className={cx('flex items-center justify-end')}>
               <ProfileMenu user={user} onLogout={logout} />
             </div>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className={cx('p-4 sm:p-6 lg:p-8', isAdminHome && adminHomeStyles.pageContent)}>{children}</main>
+        <main className={cx('p-4 sm:p-6 lg:p-8')}>{children}</main>
       </div>
     </div>
   )

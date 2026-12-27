@@ -354,6 +354,7 @@ export function Modal({
   closeDisabled = false,
   wide = false,
   side = false,
+  initialFocus,
 }: {
   open: boolean
   onClose: () => void
@@ -362,6 +363,7 @@ export function Modal({
   closeDisabled?: boolean
   wide?: boolean
   side?: boolean
+  initialFocus?: string
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -376,7 +378,7 @@ export function Modal({
     const focusable = () => Array.from(panel.current?.querySelectorAll<HTMLElement>(
       'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
     ) ?? []).filter(el => el.getClientRects().length > 0)
-    const frame = requestAnimationFrame(() => (focusable()[0] ?? panel.current)?.focus())
+    const frame = requestAnimationFrame(() => ((initialFocus ? panel.current?.querySelector<HTMLElement>(initialFocus) : null) ?? focusable()[0] ?? panel.current)?.focus())
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -400,7 +402,7 @@ export function Modal({
       document.body.style.overflow = overflow
       if (trigger?.isConnected) trigger.focus()
     }
-  }, [open])
+  }, [open, initialFocus])
   if (!open) return null
   return (
     <div
